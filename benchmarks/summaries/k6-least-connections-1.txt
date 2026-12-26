@@ -1,0 +1,25 @@
+{
+    "strategy":  "least-connections",
+    "run":  1,
+    "vus":  100,
+    "duration":  "30s",
+    "slowDelayMs":  750,
+    "testRateLimitCapacity":  10000,
+    "testRateLimitRefillPerSecond":  1000,
+    "httpReqs":  0,
+    "httpReqFailedRate":  null,
+    "httpReqDurationP95Ms":  null,
+    "activeGatewayStrategy":  "least-connections",
+    "elapsedSeconds":  31.398,
+    "gatewayCpuSecondsDelta":  46,
+    "k6CpuSecondsDelta":  28,
+    "gatewayWorkingSetBytes":  544239616,
+    "gatewayWorkingSetDeltaBytes":  123375616,
+    "replicaCounts":  {
+                          "4001":  0,
+                          "4003":  0,
+                          "4004":  0,
+                          "4005":  0,
+                          "other":  0
+                      }
+}

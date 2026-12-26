@@ -1,0 +1,149 @@
+{
+    "metrics": {
+        "iteration_duration": {
+            "min": 138.5415,
+            "med": 216.2438,
+            "p(90)": 303.1565599999999,
+            "p(95)": 942.5277,
+            "max": 1129.9406,
+            "avg": 261.64821291496827
+        },
+        "iterations": {
+            "count": 11537,
+            "rate": 374.3510033831798
+        },
+        "http_req_failed": {
+            "passes": 0,
+            "fails": 11538,
+            "thresholds": {
+                "rate<0.05": false
+            },
+            "value": 0
+        },
+        "served_by_4003": {
+            "rate": 118.07777596527616,
+            "count": 3639
+        },
+        "http_req_receiving": {
+            "min": 0,
+            "med": 0,
+            "p(90)": 0,
+            "p(95)": 0.5493599999999998,
+            "max": 6.383,
+            "avg": 0.06777636505460218
+        },
+        "http_reqs": {
+            "count": 11538,
+            "rate": 374.383451246869
+        },
+        "data_received": {
+            "count": 9338642,
+            "rate": 303018.98265894986
+        },
+        "vus_max": {
+            "value": 100,
+            "min": 100,
+            "max": 100
+        },
+        "http_req_waiting": {
+            "avg": 209.12480381348473,
+            "min": 12.4207,
+            "med": 163.73995000000002,
+            "p(90)": 248.06945000000002,
+            "p(95)": 891.3508449999999,
+            "max": 1076.4147
+        },
+        "checks": {
+            "fails": 0,
+            "passes": 11537,
+            "value": 1
+        },
+        "http_req_duration{expected_response:true}": {
+            "max": 1076.4147,
+            "avg": 209.21829195701056,
+            "min": 12.4207,
+            "med": 163.80155000000002,
+            "p(90)": 248.4547300000001,
+            "p(95)": 891.3508449999999
+        },
+        "served_by_4005": {
+            "count": 619,
+            "rate": 20.085227623661982
+        },
+        "http_req_blocked": {
+            "p(95)": 3.2622,
+            "max": 72.504,
+            "avg": 1.189494678453796,
+            "min": 0,
+            "med": 0.566,
+            "p(90)": 2.479900000000001
+        },
+        "http_req_tls_handshaking": {
+            "min": 0,
+            "med": 0,
+            "p(90)": 0,
+            "p(95)": 0,
+            "max": 0,
+            "avg": 0
+        },
+        "http_req_sending": {
+            "min": 0,
+            "med": 0,
+            "p(90)": 0,
+            "p(95)": 0,
+            "max": 4.1387,
+            "avg": 0.025711778471138858
+        },
+        "served_by_4004": {
+            "count": 3638,
+            "rate": 118.04532810158689
+        },
+        "http_req_duration": {
+            "avg": 209.21829195701056,
+            "min": 12.4207,
+            "med": 163.80155000000002,
+            "p(90)": 248.4547300000001,
+            "p(95)": 891.3508449999999,
+            "max": 1076.4147
+        },
+        "data_sent": {
+            "rate": 107447.98561212403,
+            "count": 3311404
+        },
+        "vus": {
+            "value": 100,
+            "min": 100,
+            "max": 100
+        },
+        "served_by_4001": {
+            "count": 3641,
+            "rate": 118.14267169265472
+        },
+        "http_req_connecting": {
+            "min": 0,
+            "med": 0.5571,
+            "p(90)": 2.4387200000000013,
+            "p(95)": 3.211945,
+            "max": 72.504,
+            "avg": 1.1621995839833525
+        }
+    },
+    "setup_data": {
+        "gatewayUrl": "http://localhost:3000"
+    },
+    "root_group": {
+        "id": "d41d8cd98f00b204e9800998ecf8427e",
+        "groups": {},
+        "checks": {
+            "profile returned 200": {
+                "name": "profile returned 200",
+                "path": "::profile returned 200",
+                "id": "dfe6be87e371ef94ddee532bba9ff3b0",
+                "passes": 11537,
+                "fails": 0
+            }
+        },
+        "name": "",
+        "path": ""
+    }
+}

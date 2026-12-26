@@ -1,0 +1,150 @@
+
+         /\      Grafana   /‾‾/  
+    /\  /  \     |\  __   /  /   
+   /  \/    \    | |/ /  /   ‾‾\ 
+  /          \   |   (  |  (‾)  |
+ / __________ \  |_|\_\  \_____/ 
+
+
+     execution: local
+        script: C:\Users\bhuky\OneDrive\Desktop\SDE Projects\API-GateWay\k6\least-connections.js
+        output: -
+
+     scenarios: (100.00%) 1 scenario, 100 max VUs, 1m0s max duration (incl. graceful stop):
+              * default: 100 looping VUs for 30s (gracefulStop: 30s)
+
+
+running (0m01.0s), 100/100 VUs, 228 complete and 0 interrupted iterations
+default   [   3% ] 100 VUs  00.9s/30s
+
+running (0m02.0s), 100/100 VUs, 567 complete and 0 interrupted iterations
+default   [   6% ] 100 VUs  01.9s/30s
+
+running (0m03.0s), 100/100 VUs, 923 complete and 0 interrupted iterations
+default   [  10% ] 100 VUs  02.9s/30s
+
+running (0m04.0s), 100/100 VUs, 1287 complete and 0 interrupted iterations
+default   [  13% ] 100 VUs  03.9s/30s
+
+running (0m05.0s), 100/100 VUs, 1668 complete and 0 interrupted iterations
+default   [  16% ] 100 VUs  04.9s/30s
+
+running (0m06.0s), 100/100 VUs, 2045 complete and 0 interrupted iterations
+default   [  20% ] 100 VUs  05.9s/30s
+
+running (0m07.0s), 100/100 VUs, 2403 complete and 0 interrupted iterations
+default   [  23% ] 100 VUs  06.9s/30s
+
+running (0m08.0s), 100/100 VUs, 2744 complete and 0 interrupted iterations
+default   [  26% ] 100 VUs  07.9s/30s
+
+running (0m09.0s), 100/100 VUs, 3129 complete and 0 interrupted iterations
+default   [  30% ] 100 VUs  08.9s/30s
+
+running (0m10.0s), 100/100 VUs, 3523 complete and 0 interrupted iterations
+default   [  33% ] 100 VUs  09.9s/30s
+
+running (0m11.0s), 100/100 VUs, 3881 complete and 0 interrupted iterations
+default   [  36% ] 100 VUs  10.9s/30s
+
+running (0m12.0s), 100/100 VUs, 4221 complete and 0 interrupted iterations
+default   [  40% ] 100 VUs  11.9s/30s
+
+running (0m13.0s), 100/100 VUs, 4598 complete and 0 interrupted iterations
+default   [  43% ] 100 VUs  12.9s/30s
+
+running (0m14.0s), 100/100 VUs, 4979 complete and 0 interrupted iterations
+default   [  46% ] 100 VUs  13.9s/30s
+
+running (0m15.0s), 100/100 VUs, 5464 complete and 0 interrupted iterations
+default   [  50% ] 100 VUs  14.9s/30s
+
+running (0m16.0s), 100/100 VUs, 6080 complete and 0 interrupted iterations
+default   [  53% ] 100 VUs  15.9s/30s
+
+running (0m17.0s), 100/100 VUs, 6525 complete and 0 interrupted iterations
+default   [  56% ] 100 VUs  16.9s/30s
+
+running (0m18.0s), 100/100 VUs, 6990 complete and 0 interrupted iterations
+default   [  60% ] 100 VUs  17.9s/30s
+
+running (0m19.0s), 100/100 VUs, 7398 complete and 0 interrupted iterations
+default   [  63% ] 100 VUs  18.9s/30s
+
+running (0m20.0s), 100/100 VUs, 7942 complete and 0 interrupted iterations
+default   [  66% ] 100 VUs  19.9s/30s
+
+running (0m21.0s), 100/100 VUs, 8510 complete and 0 interrupted iterations
+default   [  70% ] 100 VUs  20.9s/30s
+
+running (0m22.0s), 100/100 VUs, 9009 complete and 0 interrupted iterations
+default   [  73% ] 100 VUs  21.9s/30s
+
+running (0m23.0s), 100/100 VUs, 9490 complete and 0 interrupted iterations
+default   [  76% ] 100 VUs  22.9s/30s
+
+running (0m24.0s), 100/100 VUs, 9994 complete and 0 interrupted iterations
+default   [  80% ] 100 VUs  23.9s/30s
+
+running (0m25.0s), 100/100 VUs, 10420 complete and 0 interrupted iterations
+default   [  83% ] 100 VUs  24.9s/30s
+
+running (0m26.0s), 100/100 VUs, 10796 complete and 0 interrupted iterations
+default   [  86% ] 100 VUs  25.9s/30s
+
+running (0m27.0s), 100/100 VUs, 11241 complete and 0 interrupted iterations
+default   [  90% ] 100 VUs  26.9s/30s
+
+running (0m28.0s), 100/100 VUs, 11660 complete and 0 interrupted iterations
+default   [  93% ] 100 VUs  27.9s/30s
+
+running (0m29.0s), 100/100 VUs, 12083 complete and 0 interrupted iterations
+default   [  96% ] 100 VUs  28.9s/30s
+
+running (0m30.0s), 100/100 VUs, 12558 complete and 0 interrupted iterations
+default   [ 100% ] 100 VUs  29.9s/30s
+
+
+  █ THRESHOLDS 
+
+    http_req_failed
+    ✗ 'rate<0.05' rate=19.67%
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 12683  413.871719/s
+    checks_succeeded...: 80.32% 10188 out of 12683
+    checks_failed......: 19.67% 2495 out of 12683
+
+    ✗ profile returned 200
+      ↳  80% — ✓ 10188 / ✗ 2495
+
+    CUSTOM
+    served_by_4001.................: 3189   104.063464/s
+    served_by_4003.................: 3183   103.867672/s
+    served_by_4004.................: 3179   103.737144/s
+    served_by_4005.................: 637    20.786587/s
+    served_by_other................: 2495   81.416852/s
+
+    HTTP
+    http_req_duration..............: avg=179.62ms min=0s      med=162.15ms p(90)=244.36ms p(95)=870.85ms max=1.05s
+      { expected_response:true }...: avg=223.6ms  min=4.31ms  med=174.25ms p(90)=259.21ms p(95)=913.98ms max=1.05s
+    http_req_failed................: 19.67% 2495 out of 12684
+    http_reqs......................: 12684  413.904351/s
+
+    EXECUTION
+    iteration_duration.............: avg=237.48ms min=52.71ms med=213.96ms p(90)=297.17ms p(95)=921.95ms max=1.11s
+    iterations.....................: 12683  413.871719/s
+    vus............................: 100    min=100           max=100
+    vus_max........................: 100    min=100           max=100
+
+    NETWORK
+    data_received..................: 8.2 MB 269 kB/s
+    data_sent......................: 2.9 MB 95 kB/s
+
+
+
+
+running (0m30.6s), 000/100 VUs, 12683 complete and 0 interrupted iterations
+default ✓ [ 100% ] 100 VUs  30s

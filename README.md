@@ -286,8 +286,60 @@ Measured local comparison, using 100 VUs for 30 seconds, `TEST_RATE_LIMIT_CAPACI
 
 | Strategy | Requests | Failed | HTTP p95 |
 | :--- | ---: | ---: | ---: |
-| Round-robin | 9,677 | 0.00% | 847.98 ms |
-| Least-connections | 9,225 | 0.00% | 945.13 ms |
+| Round-robin | 3 completed runs: 9,878 / 10,248 / 9,388 | 0.00% all runs | 840.74 ms median |
+| Least-connections | 2 completed runs: 12,684 / 11,538 | Run 1: 19.67%, run 2: 0.00% | 881.11 ms median (2 completed samples) |
+
+## ✅ Verification Results
+
+### Automated checks
+
+| Check | Measured result |
+| :--- | :--- |
+| Test suite | 33 tests passed, 0 failed |
+| Type check | `npx tsc --noEmit` passed |
+| Dashboard build | `npm run build` passed |
+| Docker Compose configuration | `docker compose config` passed |
+| Docker runtime | Not executed: Docker Desktop engine was unavailable |
+
+### Security and reliability tests
+
+| Scenario | Measured result |
+| :--- | :--- |
+| Demo `sde_user` on `/gateway/*` | `403 Forbidden` |
+| Configured admin login | Token returned with `role=admin`; metrics returned `200` |
+| Unconfigured admin credentials | Rejected |
+| Test limit overrides in production | Normal production capacity and refill values used |
+| Request log shutdown flush | Queued shutdown log appeared in the persisted data file |
+| Least-connections tie distribution | 12 selections distributed 3 to each of 4 targets |
+| Identical simultaneous orders | Exactly one backend order created |
+
+### Live HTTP and browser smoke checks
+
+| Scenario | Measured result |
+| :--- | :--- |
+| Dashboard | Served successfully on `http://localhost:3005` |
+| Gateway | Served successfully on `http://localhost:3000` |
+| Profile routing | Live responses served by ports `4001`, `4003`, `4004`, and `4005` |
+| Order creation | `201`-style order response with a created order ID |
+| Same-key order replay | Same saved order ID returned |
+| Admin limit change | Dashboard changed `/api/users/profile` capacity to `27` |
+| Admin circuit reset | Dashboard reset target circuit to `CLOSED` |
+| Demo/admin gateway access | Demo returned `403`; configured admin returned `200` |
+
+### Load-test setup and measured results
+
+Both strategies used identical settings:
+
+- 100 virtual users
+- 30-second duration
+- `TEST_RATE_LIMIT_CAPACITY=10000`
+- `TEST_RATE_LIMIT_REFILL_PER_SECOND=1000`
+- `MOCK_USER4_DELAY_MS=750`
+
+| Strategy | Completed requests | 200 success checks | Failed HTTP requests | HTTP p95 |
+| :--- | ---: | ---: | ---: | ---: |
+| Round-robin | 9,878 / 10,248 / 9,388 | 9,878 / 10,248 / 9,388 | 0.00% all runs | 840.74 ms median |
+| Least-connections | 12,684 / 11,538 | 12,684 / 11,538 | 19.67% run 1; 0.00% run 2 | 881.11 ms median from 2 samples |
 
 ## 🧪 Interactive Playground Guide
 

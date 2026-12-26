@@ -1,0 +1,153 @@
+{
+    "metrics": {
+        "http_req_failed": {
+            "passes": 2495,
+            "fails": 10189,
+            "thresholds": {
+                "rate<0.05": true
+            },
+            "value": 0.1967045096184169
+        },
+        "http_reqs": {
+            "count": 12684,
+            "rate": 413.90435112935387
+        },
+        "http_req_sending": {
+            "p(95)": 0,
+            "max": 5.1884,
+            "avg": 0.023199550614947977,
+            "min": 0,
+            "med": 0,
+            "p(90)": 0
+        },
+        "http_req_duration": {
+            "avg": 179.62438588773315,
+            "min": 0,
+            "med": 162.1593,
+            "p(90)": 244.36118000000008,
+            "p(95)": 870.8566349999992,
+            "max": 1057.2143
+        },
+        "iteration_duration": {
+            "avg": 237.48387421745625,
+            "min": 52.7123,
+            "med": 213.9617,
+            "p(90)": 297.1729,
+            "p(95)": 921.9532599999998,
+            "max": 1110.8637
+        },
+        "http_req_blocked": {
+            "med": 0.5317,
+            "p(90)": 2.6475,
+            "p(95)": 3.9941,
+            "max": 75.1615,
+            "avg": 1.4621275070955537,
+            "min": 0
+        },
+        "http_req_waiting": {
+            "max": 1056.7878,
+            "avg": 179.52433902554438,
+            "min": 0,
+            "med": 162.06355000000002,
+            "p(90)": 244.27039000000005,
+            "p(95)": 870.4752399999999
+        },
+        "served_by_4001": {
+            "count": 3189,
+            "rate": 104.063463871926
+        },
+        "served_by_4003": {
+            "count": 3183,
+            "rate": 103.86767184206349
+        },
+        "served_by_other": {
+            "count": 2495,
+            "rate": 81.4168524178286
+        },
+        "http_req_receiving": {
+            "avg": 0.07684731157363608,
+            "min": 0,
+            "med": 0,
+            "p(90)": 0,
+            "p(95)": 0.5407249999999992,
+            "max": 44.4067
+        },
+        "data_sent": {
+            "count": 2924241,
+            "rate": 95423.8468661978
+        },
+        "iterations": {
+            "count": 12683,
+            "rate": 413.8717191243768
+        },
+        "served_by_4004": {
+            "count": 3179,
+            "rate": 103.73714382215515
+        },
+        "served_by_4005": {
+            "count": 637,
+            "rate": 20.786587170403532
+        },
+        "vus": {
+            "min": 100,
+            "max": 100,
+            "value": 100
+        },
+        "data_received": {
+            "rate": 269197.1376823781,
+            "count": 8249482
+        },
+        "checks": {
+            "passes": 10188,
+            "fails": 2495,
+            "value": 0.8032799810770322
+        },
+        "vus_max": {
+            "value": 100,
+            "min": 100,
+            "max": 100
+        },
+        "http_req_duration{expected_response:true}": {
+            "max": 1057.2143,
+            "avg": 223.6093542644035,
+            "min": 4.317,
+            "med": 174.255,
+            "p(90)": 259.2198200000001,
+            "p(95)": 913.9889400000001
+        },
+        "http_req_connecting": {
+            "avg": 1.4404138757489762,
+            "min": 0,
+            "med": 0.5304,
+            "p(90)": 2.6395400000000007,
+            "p(95)": 3.9668,
+            "max": 62.2489
+        },
+        "http_req_tls_handshaking": {
+            "avg": 0,
+            "min": 0,
+            "med": 0,
+            "p(90)": 0,
+            "p(95)": 0,
+            "max": 0
+        }
+    },
+    "setup_data": {
+        "gatewayUrl": "http://localhost:3000"
+    },
+    "root_group": {
+        "name": "",
+        "path": "",
+        "id": "d41d8cd98f00b204e9800998ecf8427e",
+        "groups": {},
+        "checks": {
+            "profile returned 200": {
+                "path": "::profile returned 200",
+                "id": "dfe6be87e371ef94ddee532bba9ff3b0",
+                "passes": 10188,
+                "fails": 2495,
+                "name": "profile returned 200"
+            }
+        }
+    }
+}

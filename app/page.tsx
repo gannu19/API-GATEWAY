@@ -56,6 +56,8 @@ ChartJS.register(
   Filler
 );
 
+const gatewayBaseUrl = (process.env.NEXT_PUBLIC_GATEWAY_URL || 'http://localhost:3000').replace(/\/$/, '');
+
 export interface RouteConfig {
   id: string;
   name: string;
@@ -121,6 +123,8 @@ export interface ApiResponseState {
   data?: any;
   error?: string;
   message?: string;
+  servedBy?: string | null;
+  activeConnections?: string | null;
 }
 
 export default function Dashboard() {
@@ -152,7 +156,7 @@ export default function Dashboard() {
     try {
       const headers: Record<string, string> = {};
       if (tokenRef.current) headers['Authorization'] = `Bearer ${tokenRef.current}`;
-      const res = await fetch('http://localhost:3000/gateway/metrics', { headers });
+      const res = await fetch(`${gatewayBaseUrl}/gateway/metrics`, { headers });
       if (res.ok) {
         const data: GatewayMetrics = await res.json();
         setMetrics(data);
@@ -198,7 +202,7 @@ export default function Dashboard() {
   const handleQuickLogin = async () => {
     setLoading(true);
     try {
-      const res = await fetch('http://localhost:3000/auth/login', {
+      const res = await fetch(`${gatewayBaseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: 'sde_user', password: 'pass123' })
@@ -247,23 +251,36 @@ export default function Dashboard() {
       }
 
       const startTime = performance.now();
-      const res = await fetch(`http://localhost:3000${selectedEndpoint}`, requestOptions);
+      const res = await fetch(`${gatewayBaseUrl}${selectedEndpoint}`, requestOptions);
       const endTime = performance.now();
 
       const rateLimitRemaining = res.headers.get('X-RateLimit-Remaining');
       const rateLimitLimit = res.headers.get('X-RateLimit-Limit');
       const retryAfter = res.headers.get('Retry-After');
+      const servedBy = res.headers.get('X-Served-By');
+      const activeConnections = res.headers.get('X-Active-Connections');
 
       const contentType = res.headers.get('Content-Type') || '';
       const data = contentType.includes('application/json') ? await res.json() : await res.text();
 
       setApiResponse({
         status: res.status,
-        statusText: res.status === 200 ? '200 OK' : res.status === 429 ? '429 Rate Limited' : `${res.status}`,
+        statusText:
+          res.status === 200 ? '200 OK'
+            : res.status === 201 ? '201 Created'
+            : res.status === 400 ? '400 Missing Idempotency-Key'
+            : res.status === 409 ? '409 Request Still Running'
+            : res.status === 422 ? '422 Body Mismatch'
+            : res.status === 429 ? '429 Rate Limited'
+            : res.status === 502 ? '502 Lost/Bad Gateway'
+            : res.status === 503 ? '503 Redis/No Target'
+            : `${res.status} ${res.statusText}`,
         latencyMs: Math.round(endTime - startTime),
         rateLimitRemaining,
         rateLimitLimit,
         retryAfter,
+        servedBy,
+        activeConnections,
         data
       });
     } catch (err) {
@@ -281,7 +298,7 @@ export default function Dashboard() {
     try {
       let currentAuthToken = token;
       if (!currentAuthToken) {
-        const loginRes = await fetch('http://localhost:3000/auth/login', {
+        const loginRes = await fetch(`${gatewayBaseUrl}/auth/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ username: 'sde_user', password: 'pass123' })
@@ -298,7 +315,7 @@ export default function Dashboard() {
       if (currentAuthToken) headers['Authorization'] = `Bearer ${currentAuthToken}`;
 
       for (let i = 0; i < 4; i++) {
-        const res = await fetch('http://localhost:3000/api/users/profile', { method: 'GET', headers });
+        const res = await fetch(`${gatewayBaseUrl}/api/users/profile`, { method: 'GET', headers });
         const data = await res.json();
         setApiResponse({
           status: res.status,
@@ -319,7 +336,7 @@ export default function Dashboard() {
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (token) headers['Authorization'] = `Bearer ${token}`;
-      const res = await fetch('http://localhost:3000/gateway/routes/update', {
+      const res = await fetch(`${gatewayBaseUrl}/gateway/routes/update`, {
         method: 'POST',
         headers,
         body: JSON.stringify({ path, max })
@@ -337,7 +354,7 @@ export default function Dashboard() {
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (token) headers['Authorization'] = `Bearer ${token}`;
-      await fetch('http://localhost:3000/gateway/circuit-breaker/reset', {
+      await fetch(`${gatewayBaseUrl}/gateway/circuit-breaker/reset`, {
         method: 'POST',
         headers,
         body: JSON.stringify({ target })
@@ -415,12 +432,12 @@ export default function Dashboard() {
 
   // Chart 2: Endpoint Traffic Doughnut Chart Data
   const doughnutChartData = {
-    labels: ['/api/users/profile', '/api/orders/my-orders', '/auth/login'],
+    labels: ['/api/users/profile', '/api/orders/my-orders', '/api/orders', '/auth/login'],
     datasets: [
       {
         label: 'Requests',
-        data: [usersCount || 1, ordersCount || 1, authCount || 1],
-        backgroundColor: ['#3b82f6', '#10b981', '#a855f7'],
+        data: [usersCount || 1, ordersCount || 1, logs.filter(l => l.path === '/api/orders').length || 1, authCount || 1],
+        backgroundColor: ['#3b82f6', '#10b981', '#f59e0b', '#a855f7'],
         borderColor: isDark ? '#0f172a' : '#ffffff',
         borderWidth: 2,
       }
@@ -575,11 +592,13 @@ export default function Dashboard() {
                   <Cpu className="w-5 h-5 animate-pulse" />
                 </div>
                 <h2 className="text-xl font-bold bg-gradient-to-r from-blue-400 to-indigo-300 bg-clip-text text-transparent">
-                  Live 4-Instance Load Balancer Inspector (Round-Robin)
+                  Live 4-Instance Load Balancer Inspector ({lbStats?.strategy || 'least-connections'})
                 </h2>
               </div>
               <p className={`text-xs mt-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                Requests dynamically rotate across 4 User Service replicas (<code className="text-blue-400">Instance 1 ➔ 2 ➔ 3 ➔ 4 ➔ 1</code>)
+                {lbStats?.strategy === 'round-robin'
+                  ? 'Requests rotate across healthy, circuit-closed User Service replicas.'
+                  : 'Requests use the healthy target with the lowest active connection count; ties rotate.'}
               </p>
             </div>
 
@@ -599,10 +618,21 @@ export default function Dashboard() {
 
           {/* 4 Instance Cards Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {targetInstances.map((inst, index) => {
-              const status = getServiceStatus(inst.url);
-              const requestCount = lbStats?.activeConnections ? (lbStats.activeConnections[inst.url] || 0) : 0;
-              const isNextInQueue = lbStats ? lbStats.nextTargetIndex === index : index === 0;
+            {(lbStats?.userRouteTargets?.length ? lbStats.userRouteTargets : targetInstances.map(inst => inst.url)).map((targetUrl, index) => {
+              const status = getServiceStatus(targetUrl);
+              const requestCount = lbStats?.activeConnections ? (lbStats.activeConnections[targetUrl] || 0) : 0;
+              const fallback = targetInstances[index];
+              const isNextInQueue = lbStats?.strategy === 'round-robin'
+                ? lbStats.nextTargetIndex === index
+                : false;
+              const inst = {
+                name: fallback?.name || `Instance ${index + 1}`,
+                url: targetUrl,
+                port: fallback?.port || (() => {
+                  try { return parseInt(new URL(targetUrl).port, 10) || 0; } catch { return 0; }
+                })(),
+                color: fallback?.color || 'from-blue-500 to-indigo-600'
+              };
 
               return (
                 <div
@@ -729,9 +759,9 @@ export default function Dashboard() {
                       isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-300 text-slate-900'
                     }`}
                   >
-                    <option value="/api/users/profile">GET /api/users/profile (4 Replicas, Limit: 20 req/min)</option>
-                    <option value="/api/orders/my-orders">GET /api/orders/my-orders (Port 4002, Limit: 5 req/min)</option>
-                    <option value="/api/orders">POST /api/orders (Idempotent, Limit: 20 req/min)</option>
+                    <option value="/api/users/profile">GET /api/users/profile (4 Replicas, 20 tokens / 0.33 per sec)</option>
+                    <option value="/api/orders/my-orders">GET /api/orders/my-orders (Port 4002, 5 tokens / 0.08 per sec)</option>
+                    <option value="/api/orders">POST /api/orders (Idempotent, 20 tokens / 0.33 per sec)</option>
                     <option value="/auth/login">POST /auth/login (Auth Issuer)</option>
                   </select>
 
@@ -764,7 +794,7 @@ export default function Dashboard() {
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400">Gateway Response Output:</span>
                   <div className="flex items-center gap-2 font-semibold">
-                    <span className={`px-2 py-0.5 rounded ${apiResponse.status === 200 ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'}`}>
+                    <span className={`px-2 py-0.5 rounded ${apiResponse.status && apiResponse.status >= 200 && apiResponse.status < 300 ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'}`}>
                       {apiResponse.statusText || apiResponse.status}
                     </span>
                     {apiResponse.latencyMs !== undefined && (
@@ -774,13 +804,17 @@ export default function Dashboard() {
                 </div>
 
                 <div className={`p-4 rounded-xl border overflow-x-auto max-h-60 ${
-                  apiResponse.status === 200
+                  apiResponse.status && apiResponse.status >= 200 && apiResponse.status < 300
                     ? isDark ? 'bg-slate-900 border-emerald-500/30 text-emerald-300' : 'bg-slate-900 text-emerald-300'
                     : isDark ? 'bg-slate-900 border-rose-500/30 text-rose-300' : 'bg-slate-900 text-rose-300'
                 }`}>
                   <div className="flex items-center justify-between text-[11px] border-b border-slate-800 pb-2 mb-2">
                     <span>Remaining Quota: {apiResponse.rateLimitRemaining ?? 'N/A'} / {apiResponse.rateLimitLimit ?? 'N/A'}</span>
-                    {apiResponse.retryAfter && <span className="text-amber-500">Retry After: {apiResponse.retryAfter}s</span>}
+                    <span className="flex gap-3">
+                      {apiResponse.retryAfter && <span className="text-amber-500">Retry After: {apiResponse.retryAfter}s</span>}
+                      {apiResponse.servedBy && <span className="text-blue-400">Served By: {apiResponse.servedBy}</span>}
+                      {apiResponse.activeConnections !== null && apiResponse.activeConnections !== undefined && <span className="text-purple-400">Active: {apiResponse.activeConnections}</span>}
+                    </span>
                   </div>
                   <pre>{JSON.stringify(apiResponse.data || apiResponse.error || apiResponse, null, 2)}</pre>
                 </div>

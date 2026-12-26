@@ -24,7 +24,7 @@ app.post('/auth/login', (req: Request, res: Response) => {
   }
   const { username, password } = req.body;
   if (username === 'sde_user' && password === 'pass123') {
-    const token = jwt.sign({ userId: 'USR-101', role: 'SDE Developer' }, SECRET_KEY, { expiresIn: '1h' });
+    const token = jwt.sign({ userId: 'USR-101', role: 'admin' }, SECRET_KEY, { expiresIn: '1h' });
     return res.json({ message: 'Login successful (Instance 4)', token, userId: 'USR-101' });
   }
   return res.status(400).json({ error: 'Invalid credentials. Use username: sde_user, password: pass123' });

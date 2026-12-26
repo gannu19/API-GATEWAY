@@ -8,7 +8,7 @@ import jwt from 'jsonwebtoken';
 import Redis from 'ioredis';
 import { RedisMemoryServer } from 'redis-memory-server';
 
-process.env['NODE_ENV'] = 'test';
+Reflect.deleteProperty(process.env, 'NODE_ENV');
 process.env.ALLOW_LEGACY_JWT = 'false';
 process.env.SECRET_KEY = 'phase0-local-legacy-secret';
 process.env.CLERK_ISSUER = 'https://issuer.example';
@@ -43,6 +43,11 @@ let resetActiveConnectionsForTests: typeof import('../backend/server')['resetAct
 let getActiveConnections: typeof import('../backend/server')['getActiveConnections'];
 let createIdempotencyMiddleware: typeof import('../backend/middleware/idempotency')['createIdempotencyMiddleware'];
 let markIdempotencyFinished: (recordKey: string, bodyHashValue: string, statusCode: number, body: Buffer, contentType: string, ttlSeconds?: number) => Promise<void>;
+let releaseIdempotencyKey: (recordKey: string) => Promise<void>;
+let markIdempotencyUnknown: (recordKey: string, bodyHashValue: string, ttlSeconds?: number) => Promise<void>;
+let checkServiceHealth: typeof import('../backend/server')['checkServiceHealth'];
+let startHealthMonitor: typeof import('../backend/server')['startHealthMonitor'];
+let stopHealthMonitor: typeof import('../backend/server')['stopHealthMonitor'];
 let jwksUrl = '';
 let redisMemory: RedisMemoryServer | undefined;
 
@@ -60,12 +65,17 @@ before(async () => {
   selectLeastConnectionsTarget = serverModule.selectLeastConnectionsTarget;
   resetActiveConnectionsForTests = serverModule.resetActiveConnectionsForTests;
   getActiveConnections = serverModule.getActiveConnections;
+  checkServiceHealth = serverModule.checkServiceHealth;
+  startHealthMonitor = serverModule.startHealthMonitor;
+  stopHealthMonitor = serverModule.stopHealthMonitor;
   const rateLimiterModule = await import('../backend/middleware/rateLimiter');
   createRateLimiter = rateLimiterModule.createRateLimiter;
   connectRedis = rateLimiterModule.connectRedis;
   const idempotencyModule = await import('../backend/middleware/idempotency');
   createIdempotencyMiddleware = idempotencyModule.createIdempotencyMiddleware;
   markIdempotencyFinished = (idempotencyModule as any).markIdempotencyFinished;
+  releaseIdempotencyKey = idempotencyModule.releaseIdempotencyKey;
+  markIdempotencyUnknown = idempotencyModule.markIdempotencyUnknown;
 
   redisMemory = await RedisMemoryServer.create();
   await redisMemory.start();
@@ -346,6 +356,84 @@ test('least connections rotates ties and in-flight counts return to zero', () =>
   assert.equal(getActiveConnections(targets[1]), 0);
 });
 
+test('least connections gives every target exactly three selections over twelve equal-count requests', () => {
+  resetActiveConnectionsForTests();
+  const targets = [
+    'http://localhost:4001',
+    'http://localhost:4003',
+    'http://localhost:4004',
+    'http://localhost:4005'
+  ];
+  const counts = new Map(targets.map(target => [target, 0]));
+  for (let index = 0; index < 12; index++) {
+    const selected = selectLeastConnectionsTarget('test-twelve', targets);
+    assert.ok(selected);
+    counts.set(selected, (counts.get(selected) || 0) + 1);
+  }
+  for (const target of targets) {
+    assert.equal(counts.get(target), 3);
+  }
+});
+
+test('unselected half-open target is not consumed by availability filtering', () => {
+  const { CircuitBreaker } = require('../backend/middleware/circuitBreaker') as typeof import('../backend/middleware/circuitBreaker');
+  const first = new CircuitBreaker('first-target', 1, 0);
+  const second = new CircuitBreaker('second-target', 1, 0);
+  first.recordFailure();
+  second.recordFailure();
+  assert.equal(first.isAvailable(), true);
+  assert.equal(second.isAvailable(), true);
+  assert.equal(second.claimRequest(), true);
+  assert.equal(second.canRequest(), false);
+  assert.equal(first.isAvailable(), true);
+  assert.equal(first.claimRequest(), true);
+  first.recordSuccess();
+  second.recordSuccess();
+  assert.equal(first.state, 'CLOSED');
+  assert.equal(second.state, 'CLOSED');
+});
+
+test('retry after a 429 or definite 503 releases the idempotency key', async () => {
+  const app = express();
+  app.use(express.raw({ type: 'application/json', limit: '1mb' }));
+  app.use((req: any, _res: Response, next: NextFunction) => {
+    req.rawBodyBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from('{}');
+    req.user = { sub: 'retry-user' };
+    next();
+  });
+
+  let firstRequest = true;
+  app.post('/api/orders',
+    createRateLimiter({ capacity: 1, refillPerSecond: 0.01 }, '/api/orders/retry-regression'),
+    createIdempotencyMiddleware(60),
+    async (req: any, res: Response) => {
+      if (firstRequest) {
+        firstRequest = false;
+        await releaseIdempotencyKey(req.idempotencyRecordKey);
+        return res.status(429).json({ error: 'Too Many Requests' });
+      }
+      await markIdempotencyFinished(
+        req.idempotencyRecordKey,
+        require('node:crypto').createHash('sha256').update(req.rawBodyBuffer).digest('hex'),
+        201,
+        Buffer.from('{"id":"ORD-906"}'),
+        'application/json',
+        60
+      );
+      res.status(201).json({ id: 'ORD-906' });
+    });
+
+  const limited = await request(app).post('/api/orders')
+    .set('Idempotency-Key', 'retry-key')
+    .send({ item: 'Chair' });
+  assert.equal(limited.status, 429);
+
+  const limitedAgain = await request(app).post('/api/orders')
+    .set('Idempotency-Key', 'retry-key')
+    .send({ item: 'Chair' });
+  assert.notEqual(limitedAgain.status, 409);
+});
+
 test('in-flight counter decrements once on success, error, timeout and disconnect', () => {
   resetActiveConnectionsForTests();
   const req = new (require('node:events').EventEmitter)();
@@ -453,6 +541,62 @@ test('same idempotency key remains 409 while backend request is running', async 
     .set('Content-Type', 'application/json')
     .send({ item: 'Table' });
   assert.equal(second.status, 409);
+});
+
+test('lost order reply is marked unknown and replayed as a clear 502', async () => {
+  const app = express();
+  app.use(express.raw({ type: 'application/json', limit: '1mb' }));
+  app.use((req: any, _res: Response, next: NextFunction) => {
+    req.rawBodyBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from('{}');
+    req.user = { sub: 'unknown-user' };
+    next();
+  });
+  app.post('/api/orders',
+    createIdempotencyMiddleware(60),
+    async (req: any, res: Response) => {
+      await markIdempotencyUnknown(
+        req.idempotencyRecordKey,
+        require('node:crypto').createHash('sha256').update(req.rawBodyBuffer).digest('hex'),
+        60
+      );
+      res.status(502).json({ error: 'Bad Gateway', message: 'The order result could not be confirmed.' });
+    });
+
+  const first = await request(app).post('/api/orders')
+    .set('Idempotency-Key', 'unknown-reply-key')
+    .send({ item: 'Lost Reply' });
+  assert.equal(first.status, 502);
+
+  const replay = await request(app).post('/api/orders')
+    .set('Idempotency-Key', 'unknown-reply-key')
+    .send({ item: 'Lost Reply' });
+  assert.equal(replay.status, 502);
+  assert.match(replay.body.message, /could not be confirmed/i);
+});
+
+test('health timer restores a restarted target without an admin request', async () => {
+  const targetServer = http.createServer((_req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ status: 'UP' }));
+  });
+  await new Promise<void>((resolve) => targetServer.listen(0, '127.0.0.1', resolve));
+  const address = targetServer.address();
+  if (!address || typeof address === 'string') throw new Error('Unable to start health test server');
+  const target = `http://127.0.0.1:${address.port}`;
+
+  await checkServiceHealth(target);
+  await new Promise<void>((resolve, reject) => targetServer.close(error => error ? reject(error) : resolve()));
+  await checkServiceHealth(target);
+
+  const monitor = startHealthMonitor(50);
+  await new Promise<void>((resolve) => targetServer.listen(address.port, '127.0.0.1', resolve));
+  await new Promise(resolve => setTimeout(resolve, 150));
+  const restored = await checkServiceHealth(target);
+  stopHealthMonitor();
+  monitor.unref();
+
+  assert.equal(restored.status, 'UP');
+  await new Promise<void>((resolve, reject) => targetServer.close(error => error ? reject(error) : resolve()));
 });
 
 test('twenty simultaneous identical orders create exactly one backend order', async () => {

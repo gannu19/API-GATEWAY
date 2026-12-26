@@ -12,6 +12,9 @@ if existing then
   if record.status == 'finished' then
     return {200, 0, existing}
   end
+  if record.status == 'unknown' then
+    return {502, 0, existing}
+  end
   return {409, 0, existing}
 end
 local record = cjson.encode({bodyHash=ARGV[1], status='running'})
@@ -81,6 +84,12 @@ export function createIdempotencyMiddleware(ttlSeconds = 86400) {
         message: 'The request with this Idempotency-Key is still running.'
       });
     }
+    if (status === 502) {
+      return res.status(502).json({
+        error: 'Bad Gateway',
+        message: 'The order result could not be confirmed. Do not retry automatically; verify the order separately.'
+      });
+    }
     if (status === 200) {
       const record = typeof result[2] === 'string' ? JSON.parse(result[2]) : null;
       if (record?.statusCode) {
@@ -103,6 +112,18 @@ export async function markIdempotencyFinished(recordKey: string, bodyHashValue: 
     statusCode,
     contentType,
     body: body.toString('utf8')
+  });
+  await getRedisClient().set(recordKey, record, 'EX', ttlSeconds);
+}
+
+export async function releaseIdempotencyKey(recordKey: string): Promise<void> {
+  await getRedisClient().del(recordKey);
+}
+
+export async function markIdempotencyUnknown(recordKey: string, bodyHashValue: string, ttlSeconds = 86400): Promise<void> {
+  const record = JSON.stringify({
+    bodyHash: bodyHashValue,
+    status: 'unknown'
   });
   await getRedisClient().set(recordKey, record, 'EX', ttlSeconds);
 }

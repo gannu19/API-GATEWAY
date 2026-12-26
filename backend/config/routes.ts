@@ -22,6 +22,16 @@ const userServiceUrls = [
   process.env.USER_SERVICE_URL_4 || 'http://localhost:4005'
 ];
 const orderServiceUrl = process.env.ORDER_SERVICE_URL || 'http://localhost:4002';
+const testCapacity = process.env.TEST_RATE_LIMIT_CAPACITY
+  ? parseInt(process.env.TEST_RATE_LIMIT_CAPACITY, 10)
+  : undefined;
+const testRefill = process.env.TEST_RATE_LIMIT_REFILL_PER_SECOND
+  ? parseFloat(process.env.TEST_RATE_LIMIT_REFILL_PER_SECOND)
+  : undefined;
+const routeLimit = (defaultCapacity: number) => ({
+  capacity: testCapacity || defaultCapacity,
+  refillPerSecond: testRefill || (testCapacity || defaultCapacity) / 60
+});
 
 const routes: RouteConfig[] = [
   {
@@ -31,7 +41,7 @@ const routes: RouteConfig[] = [
     target: orderServiceUrl,
     targets: [orderServiceUrl],
     authRequired: true,
-    rateLimit: { capacity: 20, refillPerSecond: 20 / 60 }
+    rateLimit: routeLimit(20)
   },
   {
     id: 'route-users',
@@ -40,7 +50,7 @@ const routes: RouteConfig[] = [
     target: userServiceUrls[0],
     targets: userServiceUrls,
     authRequired: true,
-    rateLimit: { capacity: 20, refillPerSecond: 20 / 60 }
+    rateLimit: routeLimit(20)
   },
   {
     id: 'route-orders',
@@ -49,7 +59,7 @@ const routes: RouteConfig[] = [
     target: orderServiceUrl,
     targets: [orderServiceUrl],
     authRequired: true,
-    rateLimit: { capacity: 5, refillPerSecond: 5 / 60 }
+    rateLimit: routeLimit(5)
   },
   {
     id: 'route-auth',
@@ -58,7 +68,7 @@ const routes: RouteConfig[] = [
     target: userServiceUrls[0],
     targets: userServiceUrls,
     authRequired: false,
-    rateLimit: { capacity: 20, refillPerSecond: 20 / 60 }
+    rateLimit: routeLimit(20)
   }
 ];
 

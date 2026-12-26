@@ -1,7 +1,7 @@
 // backend/mock-services/userService3.ts
 import 'dotenv/config';
 import express, { Request, Response } from 'express';
-import jwt from 'jsonwebtoken';
+import { createMockLogin } from '../auth/mockLogin';
 
 const app = express();
 const PORT = process.env.USER_SERVICE_3_PORT ? parseInt(process.env.USER_SERVICE_3_PORT, 10) : 4004;
@@ -17,15 +17,9 @@ if (legacyJwtEnabled && !SECRET_KEY) {
 app.use(express.json());
 
 app.post('/auth/login', (req: Request, res: Response) => {
-  if (!legacyJwtEnabled || !SECRET_KEY) {
-    return res.status(503).json({ error: 'Legacy login disabled. Configure Clerk authentication.' });
-  }
   const { username, password } = req.body;
-  if (username === 'sde_user' && password === 'pass123') {
-    const token = jwt.sign({ userId: 'USR-101', role: 'admin' }, SECRET_KEY, { expiresIn: '1h' });
-    return res.json({ message: 'Login successful (Instance 3)', token, userId: 'USR-101' });
-  }
-  return res.status(400).json({ error: 'Invalid credentials. Use username: sde_user, password: pass123' });
+  const result = createMockLogin(username, password);
+  return res.status(result.status).json(result.body);
 });
 
 app.get('/api/users/profile', (req: Request, res: Response) => {

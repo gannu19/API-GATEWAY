@@ -1,7 +1,7 @@
 // backend/middleware/rateLimiter.ts
 import { Request, Response, NextFunction } from 'express';
 import { RateLimitOptions } from '../config/routes';
-import { loadPersistedData, savePersistedData } from '../db/persistence';
+import { flushPersistedData, loadPersistedData, queuePersistedData } from '../db/persistence';
 import Redis from 'ioredis';
 
 export interface RequestLog {
@@ -130,6 +130,7 @@ export function createRateLimiter(options: RateLimitOptions, routePath?: string)
       };
       requestLogs.unshift(unavailableLog);
       if (requestLogs.length > 100) requestLogs.pop();
+      queuePersistedData({ logs: requestLogs.slice(0, 50) });
 
       return res.status(503).json({
         error: 'Service Unavailable',
@@ -153,11 +154,7 @@ export function createRateLimiter(options: RateLimitOptions, routePath?: string)
     if (requestLogs.length > 100) requestLogs.pop();
 
     // Async persistence write
-    try {
-      savePersistedData({ logs: requestLogs.slice(0, 50) });
-    } catch (e) {
-      // Ignore background persistence errors
-    }
+    queuePersistedData({ logs: requestLogs.slice(0, 50) });
 
     if (!isAllowed) {
       res.setHeader('Retry-After', retryAfter);

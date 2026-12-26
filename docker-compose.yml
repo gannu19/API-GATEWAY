@@ -20,6 +20,10 @@ services:
       - "4001:4001"
     environment:
       - USER_SERVICE_PORT=4001
+      - SECRET_KEY=${SECRET_KEY:-}
+      - ALLOW_LEGACY_JWT=${ALLOW_LEGACY_JWT:-false}
+      - DEMO_ADMIN_USERNAME=${DEMO_ADMIN_USERNAME:-}
+      - DEMO_ADMIN_PASSWORD=${DEMO_ADMIN_PASSWORD:-}
 
   user-service-2:
     build:
@@ -31,6 +35,10 @@ services:
       - "4003:4003"
     environment:
       - USER_SERVICE_2_PORT=4003
+      - SECRET_KEY=${SECRET_KEY:-}
+      - ALLOW_LEGACY_JWT=${ALLOW_LEGACY_JWT:-false}
+      - DEMO_ADMIN_USERNAME=${DEMO_ADMIN_USERNAME:-}
+      - DEMO_ADMIN_PASSWORD=${DEMO_ADMIN_PASSWORD:-}
 
   user-service-3:
     build:
@@ -42,6 +50,10 @@ services:
       - "4004:4004"
     environment:
       - USER_SERVICE_3_PORT=4004
+      - SECRET_KEY=${SECRET_KEY:-}
+      - ALLOW_LEGACY_JWT=${ALLOW_LEGACY_JWT:-false}
+      - DEMO_ADMIN_USERNAME=${DEMO_ADMIN_USERNAME:-}
+      - DEMO_ADMIN_PASSWORD=${DEMO_ADMIN_PASSWORD:-}
 
   user-service-4:
     build:
@@ -54,6 +66,10 @@ services:
     environment:
       - USER_SERVICE_4_PORT=4005
       - MOCK_USER4_DELAY_MS=${MOCK_USER4_DELAY_MS:-750}
+      - SECRET_KEY=${SECRET_KEY:-}
+      - ALLOW_LEGACY_JWT=${ALLOW_LEGACY_JWT:-false}
+      - DEMO_ADMIN_USERNAME=${DEMO_ADMIN_USERNAME:-}
+      - DEMO_ADMIN_PASSWORD=${DEMO_ADMIN_PASSWORD:-}
 
   order-service:
     build:

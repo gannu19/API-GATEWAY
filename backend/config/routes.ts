@@ -22,16 +22,25 @@ const userServiceUrls = [
   process.env.USER_SERVICE_URL_4 || 'http://localhost:4005'
 ];
 const orderServiceUrl = process.env.ORDER_SERVICE_URL || 'http://localhost:4002';
-const testCapacity = process.env.TEST_RATE_LIMIT_CAPACITY
-  ? parseInt(process.env.TEST_RATE_LIMIT_CAPACITY, 10)
-  : undefined;
-const testRefill = process.env.TEST_RATE_LIMIT_REFILL_PER_SECOND
-  ? parseFloat(process.env.TEST_RATE_LIMIT_REFILL_PER_SECOND)
-  : undefined;
-const routeLimit = (defaultCapacity: number) => ({
-  capacity: testCapacity || defaultCapacity,
-  refillPerSecond: testRefill || (testCapacity || defaultCapacity) / 60
-});
+export function getTestRouteLimit(defaultCapacity: number, environment: NodeJS.ProcessEnv = process.env) {
+  if (environment.NODE_ENV === 'production') {
+    return { capacity: defaultCapacity, refillPerSecond: defaultCapacity / 60 };
+  }
+  const testCapacity = environment.TEST_RATE_LIMIT_CAPACITY
+    ? parseInt(environment.TEST_RATE_LIMIT_CAPACITY, 10)
+    : undefined;
+  const testRefill = environment.TEST_RATE_LIMIT_REFILL_PER_SECOND
+    ? parseFloat(environment.TEST_RATE_LIMIT_REFILL_PER_SECOND)
+    : undefined;
+  const capacity = testCapacity && testCapacity > 0 ? testCapacity : defaultCapacity;
+  const refill = testRefill && testRefill > 0
+    ? testRefill
+    : capacity / 60;
+  return { capacity, refillPerSecond: refill };
+}
+
+const routeLimit = (defaultCapacity: number) =>
+  getTestRouteLimit(defaultCapacity, process.env);
 
 const routes: RouteConfig[] = [
   {

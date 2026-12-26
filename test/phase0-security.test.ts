@@ -7,6 +7,9 @@ import request from 'supertest';
 import jwt from 'jsonwebtoken';
 import Redis from 'ioredis';
 import { RedisMemoryServer } from 'redis-memory-server';
+import { createMockLogin } from '../backend/auth/mockLogin';
+import { getTestRouteLimit } from '../backend/config/routes';
+import { flushPersistedData, queuePersistedData, loadPersistedData } from '../backend/db/persistence';
 
 Reflect.deleteProperty(process.env, 'NODE_ENV');
 process.env.ALLOW_LEGACY_JWT = 'false';
@@ -114,6 +117,81 @@ after(async () => {
   await new Promise<void>((resolve, reject) => {
     jwksServer.close((error) => error ? reject(error) : resolve());
   });
+});
+
+test('demo user receives 403 on gateway routes', async () => {
+  process.env.ALLOW_LEGACY_JWT = 'true';
+  const demo = createMockLogin('sde_user', 'pass123', {
+    SECRET_KEY: process.env.SECRET_KEY,
+    ALLOW_LEGACY_JWT: 'true'
+  });
+  assert.equal(demo.status, 200);
+  if (demo.status !== 200) throw new Error('Demo login should succeed');
+
+  const app = express();
+  app.get('/gateway/test', auth.authenticateToken, auth.requireAdminRole, (_req: Request, res: Response) => res.sendStatus(200));
+  const response = await request(app)
+    .get('/gateway/test')
+    .set('Authorization', `Bearer ${demo.body.token}`);
+  assert.equal(response.status, 403);
+  process.env.ALLOW_LEGACY_JWT = 'false';
+});
+
+test('configured admin login works and unconfigured admin is rejected', () => {
+  const environment = {
+    SECRET_KEY: 'test-secret',
+    ALLOW_LEGACY_JWT: 'true',
+    DEMO_ADMIN_USERNAME: 'gateway-admin',
+    DEMO_ADMIN_PASSWORD: 'strong-admin-password'
+  };
+  const admin = createMockLogin('gateway-admin', 'strong-admin-password', environment);
+  assert.equal(admin.status, 200);
+  if (admin.status !== 200) throw new Error('Admin login should succeed');
+
+  const payload = jwt.verify(admin.body.token, 'test-secret') as jwt.JwtPayload;
+  assert.equal(payload.role, 'admin');
+
+  const missing = createMockLogin('gateway-admin', 'wrong-password', environment);
+  assert.equal(missing.status, 400);
+
+  const unconfigured = createMockLogin('other-admin', 'password', {
+    SECRET_KEY: 'test-secret',
+    ALLOW_LEGACY_JWT: 'true'
+  });
+  assert.equal(unconfigured.status, 400);
+});
+
+test('test rate limits are ignored in production', () => {
+  const production = getTestRouteLimit(20, {
+    NODE_ENV: 'production',
+    TEST_RATE_LIMIT_CAPACITY: '10000',
+    TEST_RATE_LIMIT_REFILL_PER_SECOND: '500'
+  });
+  assert.equal(production.capacity, 20);
+  assert.equal(production.refillPerSecond, 20 / 60);
+
+  const testLimit = getTestRouteLimit(20, {
+    NODE_ENV: 'test',
+    TEST_RATE_LIMIT_CAPACITY: '100',
+    TEST_RATE_LIMIT_REFILL_PER_SECOND: '50'
+  });
+  assert.equal(testLimit.capacity, 100);
+  assert.equal(testLimit.refillPerSecond, 50);
+});
+
+test('request logs are saved when shutdown flush runs', async () => {
+  const log = {
+    id: 'shutdown-log-test',
+    timestamp: new Date().toISOString(),
+    path: '/shutdown/test',
+    client: 'test-user',
+    status: 200,
+    allowed: true
+  };
+  queuePersistedData({ logs: [log] });
+  await flushPersistedData();
+  const persisted = loadPersistedData();
+  assert.equal(persisted.logs.some(item => item.id === 'shutdown-log-test'), true);
 });
 
 test('valid Clerk admin token is accepted', async () => {

@@ -135,6 +135,8 @@ export default function Dashboard() {
   const [tokenSource, setTokenSource] = useState<'Clerk Auth' | 'Mock JWT' | 'None'>('None');
   const [selectedEndpoint, setSelectedEndpoint] = useState<string>('/api/users/profile');
   const [idempotencyKey, setIdempotencyKey] = useState<string>('');
+  const [adminUsername, setAdminUsername] = useState<string>('');
+  const [adminPassword, setAdminPassword] = useState<string>('');
   const [apiResponse, setApiResponse] = useState<ApiResponseState | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [simulatingLB, setSimulatingLB] = useState<boolean>(false);
@@ -221,6 +223,38 @@ export default function Dashboard() {
       }
     } catch (err) {
       setApiResponse({ error: 'Failed to connect to Gateway server. Is server.ts running?' });
+    }
+    setLoading(false);
+    fetchMetrics();
+  };
+
+  const handleAdminLogin = async () => {
+    if (!adminUsername || !adminPassword) {
+      setApiResponse({
+        status: 400,
+        statusText: '400 Missing Admin Credentials',
+        message: 'Enter the admin username and password configured in the server environment.'
+      });
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch(`${gatewayBaseUrl}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: adminUsername, password: adminPassword })
+      });
+      const data = await res.json();
+      if (data.token) {
+        setToken(data.token);
+        tokenRef.current = data.token;
+        setTokenSource('Mock JWT');
+        setApiResponse({ status: res.status, statusText: '200 Admin Login', data });
+      } else {
+        setApiResponse({ status: res.status, statusText: '400 Invalid Admin Credentials', data });
+      }
+    } catch {
+      setApiResponse({ error: 'Failed to connect to the gateway.' });
     }
     setLoading(false);
     fetchMetrics();
@@ -745,6 +779,31 @@ export default function Dashboard() {
                   {token ? `Active Bearer Token (${tokenSource}): ${token.substring(0, 24)}...` : 'No Auth Token set. Restricted endpoints will return HTTP 401.'}
                 </span>
               </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-2">
+              <input
+                value={adminUsername}
+                onChange={(event) => setAdminUsername(event.target.value)}
+                placeholder="Admin username"
+                autoComplete="username"
+                className={`p-2.5 rounded-xl text-xs font-mono border ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-300 text-slate-900'}`}
+              />
+              <input
+                value={adminPassword}
+                onChange={(event) => setAdminPassword(event.target.value)}
+                placeholder="Admin password"
+                type="password"
+                autoComplete="current-password"
+                className={`p-2.5 rounded-xl text-xs font-mono border ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-300 text-slate-900'}`}
+              />
+              <button
+                onClick={handleAdminLogin}
+                disabled={loading}
+                className="px-3 py-2.5 bg-violet-600 hover:bg-violet-500 text-white rounded-xl text-xs font-semibold transition disabled:opacity-50"
+              >
+                Admin Login
+              </button>
             </div>
 
             {/* Endpoint Selector & Send Button */}

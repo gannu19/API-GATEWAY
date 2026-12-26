@@ -106,7 +106,7 @@ sequenceDiagram
         Auth-->>Client: 401 Unauthorized Response
     else Valid Token
         Auth-->>GW: Token Validated (User Payload)
-        GW->>RL: Check Request Rate (Sliding Window)
+        GW->>RL: Check Redis Token Bucket
         alt Rate Limit Exceeded
             RL-->>Client: 429 Too Many Requests (Retry-After)
         else Rate Within Quota
@@ -209,6 +209,13 @@ ALLOW_LEGACY_JWT=false
 
 For a local legacy demo only, set `ALLOW_LEGACY_JWT=true` and provide `SECRET_KEY`. Legacy HMAC tokens are disabled by default and are refused when `NODE_ENV=production`.
 
+There are two local legacy identities:
+
+- `sde_user` / `pass123` receives a normal `user` role and cannot access `/gateway/*`.
+- The admin identity is created only from `DEMO_ADMIN_USERNAME` and `DEMO_ADMIN_PASSWORD`; both variables are required and have no defaults.
+
+Use the dashboard's **Admin Login** fields to obtain an admin token for route settings and circuit resets.
+
 The gateway reads exactly one role claim. Its name defaults to `role` and can be changed with `AUTH_ROLE_CLAIM`. Create a Clerk JWT template with a custom claim, for example:
 
 ```json
@@ -274,6 +281,13 @@ LB_STRATEGY=least-connections k6 run k6/least-connections.js
 ```
 
 Set `LEGACY_JWT` to a valid local legacy JWT, or replace the script token source for Clerk. Set `VUS`, `DURATION`, and `GATEWAY_URL` to configure the test. k6 prints the measured `http_req_duration` p95 in its summary; this README does not contain invented benchmark numbers.
+
+Measured local comparison, using 100 VUs for 30 seconds, `TEST_RATE_LIMIT_CAPACITY=10000`, `TEST_RATE_LIMIT_REFILL_PER_SECOND=1000`, and `MOCK_USER4_DELAY_MS=750`:
+
+| Strategy | Requests | Failed | HTTP p95 |
+| :--- | ---: | ---: | ---: |
+| Round-robin | 9,677 | 0.00% | 847.98 ms |
+| Least-connections | 9,225 | 0.00% | 945.13 ms |
 
 ## 🧪 Interactive Playground Guide
 
@@ -390,6 +404,11 @@ ORDER_SERVICE_PORT=4002
 
 # Redis Cache (Optional for distributed rate-limiting)
 REDIS_URL=redis://localhost:6379
+
+DEMO_ADMIN_USERNAME=
+DEMO_ADMIN_PASSWORD=
+TEST_RATE_LIMIT_CAPACITY=
+TEST_RATE_LIMIT_REFILL_PER_SECOND=
 ```
 
 ---

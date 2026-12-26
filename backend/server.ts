@@ -4,10 +4,11 @@ import express, { Request, Response, NextFunction } from 'express';
 import proxy from 'express-http-proxy';
 import routes, { updateRouteConfig, getTargets } from './config/routes';
 import { authenticateToken, requireAdminRole, validateAuthConfig } from './middleware/auth';
-import { connectRedis, createRateLimiter, getRequestLogs, attachServedByToLatestLog } from './middleware/rateLimiter';
+import { closeRedisClient, connectRedis, createRateLimiter, getRequestLogs, attachServedByToLatestLog } from './middleware/rateLimiter';
 import { getCircuitBreaker, getAllBreakersStatus } from './middleware/circuitBreaker';
 import { loadPersistedData, savePersistedData } from './db/persistence';
 import { bodyHash, createIdempotencyMiddleware, markIdempotencyFinished, markIdempotencyUnknown, releaseIdempotencyKey, IdempotencyRequest } from './middleware/idempotency';
+import { flushPersistedData } from './db/persistence';
 
 export const app = express();
 const PORT = process.env.GATEWAY_PORT ? parseInt(process.env.GATEWAY_PORT, 10) : 3000;
@@ -397,6 +398,12 @@ app.post('/api/orders',
   }
 );
 
+export async function flushShutdownState(): Promise<void> {
+  stopHealthMonitor();
+  await flushPersistedData();
+  await closeRedisClient();
+}
+
 export async function startGateway() {
   validateAuthConfig();
   try {
@@ -410,7 +417,22 @@ export async function startGateway() {
   const server = app.listen(PORT, () => {
     console.log(`🚀 API Gateway Server running on http://localhost:${PORT}`);
   });
-  server.once('close', stopHealthMonitor);
+  let shuttingDown = false;
+  const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    await flushShutdownState();
+  };
+  process.once('SIGTERM', () => {
+    void shutdown().finally(() => server.close(() => process.exit(0)));
+  });
+  process.once('SIGINT', () => {
+    void shutdown().finally(() => server.close(() => process.exit(0)));
+  });
+  server.once('close', () => {
+    stopHealthMonitor();
+    void flushPersistedData();
+  });
   return server;
 }
 

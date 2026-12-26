@@ -20,6 +20,10 @@ services:
       - "4001:4001"
     environment:
       - USER_SERVICE_PORT=4001
+      - SECRET_KEY=${SECRET_KEY:-}
+      - ALLOW_LEGACY_JWT=${ALLOW_LEGACY_JWT:-false}
+      - DEMO_ADMIN_USERNAME=${DEMO_ADMIN_USERNAME:-}
+      - DEMO_ADMIN_PASSWORD=${DEMO_ADMIN_PASSWORD:-}
 
   user-service-2:
     build:
@@ -31,6 +35,10 @@ services:
       - "4003:4003"
     environment:
       - USER_SERVICE_2_PORT=4003
+      - SECRET_KEY=${SECRET_KEY:-}
+      - ALLOW_LEGACY_JWT=${ALLOW_LEGACY_JWT:-false}
+      - DEMO_ADMIN_USERNAME=${DEMO_ADMIN_USERNAME:-}
+      - DEMO_ADMIN_PASSWORD=${DEMO_ADMIN_PASSWORD:-}
 
   user-service-3:
     build:
@@ -42,6 +50,10 @@ services:
       - "4004:4004"
     environment:
       - USER_SERVICE_3_PORT=4004
+      - SECRET_KEY=${SECRET_KEY:-}
+      - ALLOW_LEGACY_JWT=${ALLOW_LEGACY_JWT:-false}
+      - DEMO_ADMIN_USERNAME=${DEMO_ADMIN_USERNAME:-}
+      - DEMO_ADMIN_PASSWORD=${DEMO_ADMIN_PASSWORD:-}
 
   user-service-4:
     build:
@@ -53,6 +65,11 @@ services:
       - "4005:4005"
     environment:
       - USER_SERVICE_4_PORT=4005
+      - MOCK_USER4_DELAY_MS=${MOCK_USER4_DELAY_MS:-750}
+      - SECRET_KEY=${SECRET_KEY:-}
+      - ALLOW_LEGACY_JWT=${ALLOW_LEGACY_JWT:-false}
+      - DEMO_ADMIN_USERNAME=${DEMO_ADMIN_USERNAME:-}
+      - DEMO_ADMIN_PASSWORD=${DEMO_ADMIN_PASSWORD:-}
 
   order-service:
     build:
@@ -80,6 +97,12 @@ services:
       - USER_SERVICE_URL_3=http://user-service-3:4004
       - USER_SERVICE_URL_4=http://user-service-4:4005
       - ORDER_SERVICE_URL=http://order-service:4002
+      - LB_STRATEGY=${LB_STRATEGY:-least-connections}
+      - HEALTH_CHECK_TIMEOUT_MS=${HEALTH_CHECK_TIMEOUT_MS:-3000}
+      - PROXY_TIMEOUT_MS=${PROXY_TIMEOUT_MS:-5000}
+      - IDEMPOTENCY_TTL_SECONDS=${IDEMPOTENCY_TTL_SECONDS:-86400}
+      - TEST_RATE_LIMIT_CAPACITY=${TEST_RATE_LIMIT_CAPACITY:-}
+      - TEST_RATE_LIMIT_REFILL_PER_SECOND=${TEST_RATE_LIMIT_REFILL_PER_SECOND:-}
       - CLERK_JWKS_URL=${CLERK_JWKS_URL:-}
       - CLERK_ISSUER=${CLERK_ISSUER:-}
       - CLERK_AUDIENCE=${CLERK_AUDIENCE:-}
@@ -98,6 +121,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.dashboard
+      args:
+        NEXT_PUBLIC_GATEWAY_URL: ${NEXT_PUBLIC_GATEWAY_URL:-http://localhost:3000}
     container_name: api-gateway-dashboard
     ports:
       - "3005:3005"

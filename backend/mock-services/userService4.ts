@@ -1,7 +1,7 @@
 // backend/mock-services/userService4.ts
 import 'dotenv/config';
 import express, { Request, Response } from 'express';
-import jwt from 'jsonwebtoken';
+import { createMockLogin } from '../auth/mockLogin';
 
 const app = express();
 const PORT = process.env.USER_SERVICE_4_PORT ? parseInt(process.env.USER_SERVICE_4_PORT, 10) : 4005;
@@ -16,19 +16,31 @@ if (legacyJwtEnabled && !SECRET_KEY) {
 
 app.use(express.json());
 
+const mockDelayMs = parseInt(process.env.MOCK_USER4_DELAY_MS || '0', 10);
+
 app.post('/auth/login', (req: Request, res: Response) => {
-  if (!legacyJwtEnabled || !SECRET_KEY) {
-    return res.status(503).json({ error: 'Legacy login disabled. Configure Clerk authentication.' });
-  }
   const { username, password } = req.body;
-  if (username === 'sde_user' && password === 'pass123') {
-    const token = jwt.sign({ userId: 'USR-101', role: 'SDE Developer' }, SECRET_KEY, { expiresIn: '1h' });
-    return res.json({ message: 'Login successful (Instance 4)', token, userId: 'USR-101' });
-  }
-  return res.status(400).json({ error: 'Invalid credentials. Use username: sde_user, password: pass123' });
+  const result = createMockLogin(username, password);
+  return res.status(result.status).json(result.body);
 });
 
 app.get('/api/users/profile', (req: Request, res: Response) => {
+  if (mockDelayMs > 0) {
+    setTimeout(() => {
+      res.json({
+        service: 'User Microservice Instance 4 (Port 4005)',
+        status: 'SUCCESS',
+        instanceId: 'USER-REPLICA-4',
+        profile: {
+          userId: req.headers['x-user-id'] || 'USR-101',
+          name: 'Ganapathi Bhukya',
+          role: req.headers['x-user-role'] || 'SDE Developer',
+          location: 'India'
+        }
+      });
+    }, mockDelayMs);
+    return;
+  }
   res.json({
     service: 'User Microservice Instance 4 (Port 4005)',
     status: 'SUCCESS',

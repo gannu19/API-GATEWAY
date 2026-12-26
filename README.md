@@ -54,7 +54,7 @@ flowchart TD
         D{2. JWT Auth Guard}
         E{3. Redis Token-Bucket Rate Limiter}
         F{4. Circuit Breaker Inspection}
-        G[5. Round-Robin Load Balancer]
+        G[5. Least-Connections / Round-Robin Load Balancer]
     end
 
     subgraph UserCluster["👥 User Microservices Cluster"]
@@ -106,7 +106,7 @@ sequenceDiagram
         Auth-->>Client: 401 Unauthorized Response
     else Valid Token
         Auth-->>GW: Token Validated (User Payload)
-        GW->>RL: Check Request Rate (Sliding Window)
+        GW->>RL: Check Redis Token Bucket
         alt Rate Limit Exceeded
             RL-->>Client: 429 Too Many Requests (Retry-After)
         else Rate Within Quota
@@ -134,7 +134,7 @@ sequenceDiagram
 | **🛡️ Dynamic API Reverse Proxy** | Transparent routing and path rewriting between clients and downstream microservices. | Express Http Proxy |
 | **⏱️ Redis Token-Bucket Rate Limiter** | Refills and consumes route/user buckets atomically in Redis. | Lua / Redis |
 | **⚡ Circuit Breaker Pattern** | Automatically trips open when service failure rates spike, avoiding cascading outages. | Custom Resilience Logic |
-| **🔄 Round-Robin Load Balancer** | Distributes traffic evenly across replicated instances of mock user microservices. | Dynamic Target Selection |
+| **🔄 Least-Connections / Round-Robin Load Balancer** | Least-connections is the default; round-robin remains selectable with `LB_STRATEGY=round-robin`. | Active Counts / Target Selection |
 | **🔑 JWT Security Pipeline** | Token verification, payload enforcement, and unauthorized access protection. | JsonWebToken |
 | **📊 Real-time Dashboard** | Live Postman-style playground, dynamic chart metrics, logs stream, and status indicators. | Next.js 14, React, Chart.js |
 | **🐳 Containerized Orchestration** | Complete multi-container setup ready for seamless local deployment. | Docker & Docker Compose |
@@ -209,6 +209,13 @@ ALLOW_LEGACY_JWT=false
 
 For a local legacy demo only, set `ALLOW_LEGACY_JWT=true` and provide `SECRET_KEY`. Legacy HMAC tokens are disabled by default and are refused when `NODE_ENV=production`.
 
+There are two local legacy identities:
+
+- `sde_user` / `pass123` receives a normal `user` role and cannot access `/gateway/*`.
+- The admin identity is created only from `DEMO_ADMIN_USERNAME` and `DEMO_ADMIN_PASSWORD`; both variables are required and have no defaults.
+
+Use the dashboard's **Admin Login** fields to obtain an admin token for route settings and circuit resets.
+
 The gateway reads exactly one role claim. Its name defaults to `role` and can be changed with `AUTH_ROLE_CLAIM`. Create a Clerk JWT template with a custom claim, for example:
 
 ```json
@@ -236,6 +243,51 @@ docker compose up redis
 ```
 
 Set `REDIS_URL=redis://localhost:6379` outside Docker or `REDIS_URL=redis://redis:6379` inside the Compose network.
+
+---
+
+## ⚖️ Load Balancing
+
+Least-connections load balancing is the default. The gateway tracks in-flight requests for each downstream target, chooses healthy targets whose circuit is closed or eligible for a single half-open trial, and breaks equal counts by route rotation.
+
+Set `LB_STRATEGY=round-robin` to compare the original round-robin behavior. Set `MOCK_USER4_DELAY_MS=750` to delay the mock instance on port 4005. Active in-flight counts are exposed in `/gateway/metrics` and the dashboard.
+
+`HEALTH_CHECK_TIMEOUT_MS` controls health probes and `PROXY_TIMEOUT_MS` controls downstream proxy requests.
+
+---
+
+## 🔑 Idempotency
+
+`POST /api/orders` requires `Idempotency-Key` and a verified JWT. Keys are scoped by verified user, HTTP method, route, and key value. Redis claims each key atomically and returns:
+
+- `400` for a missing key
+- `422` for a reused key with a different body
+- `409` while the first request is still running
+- the saved status/body after a completed request
+- `503` when Redis is unavailable
+
+The gateway does not retry an order if forwarding may have reached the backend but the reply was lost.
+
+---
+
+## 📊 k6 Comparison
+
+Run the least-connections comparison with:
+
+```bash
+k6 run k6/least-connections.js
+LB_STRATEGY=round-robin k6 run k6/least-connections.js
+LB_STRATEGY=least-connections k6 run k6/least-connections.js
+```
+
+Set `LEGACY_JWT` to a valid local legacy JWT, or replace the script token source for Clerk. Set `VUS`, `DURATION`, and `GATEWAY_URL` to configure the test. k6 prints the measured `http_req_duration` p95 in its summary; this README does not contain invented benchmark numbers.
+
+Measured local comparison, using 100 VUs for 30 seconds, `TEST_RATE_LIMIT_CAPACITY=10000`, `TEST_RATE_LIMIT_REFILL_PER_SECOND=1000`, and `MOCK_USER4_DELAY_MS=750`:
+
+| Strategy | Requests | Failed | HTTP p95 |
+| :--- | ---: | ---: | ---: |
+| Round-robin | 9,677 | 0.00% | 847.98 ms |
+| Least-connections | 9,225 | 0.00% | 945.13 ms |
 
 ## 🧪 Interactive Playground Guide
 
@@ -352,6 +404,11 @@ ORDER_SERVICE_PORT=4002
 
 # Redis Cache (Optional for distributed rate-limiting)
 REDIS_URL=redis://localhost:6379
+
+DEMO_ADMIN_USERNAME=
+DEMO_ADMIN_PASSWORD=
+TEST_RATE_LIMIT_CAPACITY=
+TEST_RATE_LIMIT_REFILL_PER_SECOND=
 ```
 
 ---

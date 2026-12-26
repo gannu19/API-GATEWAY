@@ -28,6 +28,19 @@ export class CircuitBreaker {
   }
 
   canRequest(): boolean {
+    return this.claimRequest();
+  }
+
+  isAvailable(): boolean {
+    if (this.state === 'CLOSED') return true;
+    if (this.state === 'HALF-OPEN') return !this.halfOpenTrialInFlight;
+    if (this.state === 'OPEN') {
+      return Date.now() - this.lastStateChange >= this.resetTimeoutMs;
+    }
+    return false;
+  }
+
+  claimRequest(): boolean {
     const now = Date.now();
     if (this.state === 'OPEN') {
       if (now - this.lastStateChange >= this.resetTimeoutMs) {

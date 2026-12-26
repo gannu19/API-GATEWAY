@@ -22,8 +22,36 @@ const userServiceUrls = [
   process.env.USER_SERVICE_URL_4 || 'http://localhost:4005'
 ];
 const orderServiceUrl = process.env.ORDER_SERVICE_URL || 'http://localhost:4002';
+export function getTestRouteLimit(defaultCapacity: number, environment: NodeJS.ProcessEnv = process.env) {
+  if (environment.NODE_ENV === 'production') {
+    return { capacity: defaultCapacity, refillPerSecond: defaultCapacity / 60 };
+  }
+  const testCapacity = environment.TEST_RATE_LIMIT_CAPACITY
+    ? parseInt(environment.TEST_RATE_LIMIT_CAPACITY, 10)
+    : undefined;
+  const testRefill = environment.TEST_RATE_LIMIT_REFILL_PER_SECOND
+    ? parseFloat(environment.TEST_RATE_LIMIT_REFILL_PER_SECOND)
+    : undefined;
+  const capacity = testCapacity && testCapacity > 0 ? testCapacity : defaultCapacity;
+  const refill = testRefill && testRefill > 0
+    ? testRefill
+    : capacity / 60;
+  return { capacity, refillPerSecond: refill };
+}
+
+const routeLimit = (defaultCapacity: number) =>
+  getTestRouteLimit(defaultCapacity, process.env);
 
 const routes: RouteConfig[] = [
+  {
+    id: 'route-orders-create',
+    name: 'Create Order',
+    path: '/api/orders',
+    target: orderServiceUrl,
+    targets: [orderServiceUrl],
+    authRequired: true,
+    rateLimit: routeLimit(20)
+  },
   {
     id: 'route-users',
     name: 'User Microservice Profile (4 Replicas)',
@@ -31,7 +59,7 @@ const routes: RouteConfig[] = [
     target: userServiceUrls[0],
     targets: userServiceUrls,
     authRequired: true,
-    rateLimit: { capacity: 20, refillPerSecond: 20 / 60 }
+    rateLimit: routeLimit(20)
   },
   {
     id: 'route-orders',
@@ -40,7 +68,7 @@ const routes: RouteConfig[] = [
     target: orderServiceUrl,
     targets: [orderServiceUrl],
     authRequired: true,
-    rateLimit: { capacity: 5, refillPerSecond: 5 / 60 }
+    rateLimit: routeLimit(5)
   },
   {
     id: 'route-auth',
@@ -49,7 +77,7 @@ const routes: RouteConfig[] = [
     target: userServiceUrls[0],
     targets: userServiceUrls,
     authRequired: false,
-    rateLimit: { capacity: 20, refillPerSecond: 20 / 60 }
+    rateLimit: routeLimit(20)
   }
 ];
 

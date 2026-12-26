@@ -2,6 +2,38 @@
   "routeConfigs": {},
   "logs": [
     {
+      "id": "pjwjunpal",
+      "timestamp": "11:05:48 am",
+      "path": "/api/users/profile?variant=two",
+      "client": "127.0.0.1",
+      "status": 429,
+      "allowed": false
+    },
+    {
+      "id": "s9dtslorv",
+      "timestamp": "11:05:48 am",
+      "path": "/api/users/profile?variant=one",
+      "client": "127.0.0.1",
+      "status": 200,
+      "allowed": true
+    },
+    {
+      "id": "jpzq55ipk",
+      "timestamp": "11:05:32 am",
+      "path": "/api/users/profile?variant=two",
+      "client": "127.0.0.1",
+      "status": 429,
+      "allowed": false
+    },
+    {
+      "id": "gwxjhunmf",
+      "timestamp": "11:05:32 am",
+      "path": "/api/users/profile?variant=one",
+      "client": "127.0.0.1",
+      "status": 200,
+      "allowed": true
+    },
+    {
       "id": "wf06jolpp",
       "timestamp": "4:38:18 pm",
       "path": "/auth/login",
@@ -403,42 +435,6 @@
     {
       "id": "w1hev3uns",
       "timestamp": "4:37:30 pm",
-      "path": "/api/users/profile",
-      "client": "::1",
-      "status": 200,
-      "allowed": true,
-      "servedBy": "http://localhost:4003"
-    },
-    {
-      "id": "vqas15fa1",
-      "timestamp": "4:36:35 pm",
-      "path": "/api/users/profile",
-      "client": "::1",
-      "status": 200,
-      "allowed": true,
-      "servedBy": "http://localhost:4001"
-    },
-    {
-      "id": "wv5tkxgrr",
-      "timestamp": "4:36:35 pm",
-      "path": "/api/users/profile",
-      "client": "::1",
-      "status": 200,
-      "allowed": true,
-      "servedBy": "http://localhost:4005"
-    },
-    {
-      "id": "j790b1rml",
-      "timestamp": "4:36:34 pm",
-      "path": "/api/users/profile",
-      "client": "::1",
-      "status": 200,
-      "allowed": true,
-      "servedBy": "http://localhost:4004"
-    },
-    {
-      "id": "yzavwuhpz",
-      "timestamp": "4:36:34 pm",
       "path": "/api/users/profile",
       "client": "::1",
       "status": 200,

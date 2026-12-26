@@ -5,11 +5,21 @@ import jwt from 'jsonwebtoken';
 
 const app = express();
 const PORT = process.env.USER_SERVICE_3_PORT ? parseInt(process.env.USER_SERVICE_3_PORT, 10) : 4004;
-const SECRET_KEY = process.env.SECRET_KEY || 'super_secret_sde_placement_key';
+const SECRET_KEY = process.env.SECRET_KEY;
+const legacyJwtEnabled = process.env.ALLOW_LEGACY_JWT === 'true';
+if (process.env.NODE_ENV === 'production' && legacyJwtEnabled) {
+  throw new Error('ALLOW_LEGACY_JWT=true is not permitted in production');
+}
+if (legacyJwtEnabled && !SECRET_KEY) {
+  throw new Error('SECRET_KEY is required for mock legacy JWT login');
+}
 
 app.use(express.json());
 
 app.post('/auth/login', (req: Request, res: Response) => {
+  if (!legacyJwtEnabled || !SECRET_KEY) {
+    return res.status(503).json({ error: 'Legacy login disabled. Configure Clerk authentication.' });
+  }
   const { username, password } = req.body;
   if (username === 'sde_user' && password === 'pass123') {
     const token = jwt.sign({ userId: 'USR-101', role: 'SDE Developer' }, SECRET_KEY, { expiresIn: '1h' });

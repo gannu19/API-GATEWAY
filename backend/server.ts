@@ -3,7 +3,7 @@ import 'dotenv/config';
 import express, { Request, Response, NextFunction } from 'express';
 import proxy from 'express-http-proxy';
 import routes, { updateRouteConfig, getTargets } from './config/routes';
-import { authenticateToken, requireAdminRole } from './middleware/auth';
+import { authenticateToken, requireAdminRole, validateAuthConfig } from './middleware/auth';
 import { createRateLimiter, getRequestLogs, attachServedByToLatestLog } from './middleware/rateLimiter';
 import { getCircuitBreaker, getAllBreakersStatus } from './middleware/circuitBreaker';
 import { loadPersistedData, savePersistedData } from './db/persistence';
@@ -146,7 +146,7 @@ routes.forEach(route => {
   const middlewares: any[] = [];
 
   middlewares.push((req: Request, res: Response, next: NextFunction) => {
-    return createRateLimiter(route.rateLimit)(req as any, res, next);
+    return createRateLimiter(route.rateLimit, route.path)(req as any, res, next);
   });
 
   middlewares.push((req: Request, res: Response, next: NextFunction) => {
@@ -197,6 +197,7 @@ routes.forEach(route => {
 });
 
 if (require.main === module) {
+  validateAuthConfig();
   app.listen(PORT, () => {
     console.log(`🚀 API Gateway Server running on http://localhost:${PORT}`);
   });

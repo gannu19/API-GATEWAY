@@ -25,10 +25,19 @@ export function getRedisClient(): Redis {
     redisClient = new Redis(process.env.REDIS_URL || 'redis://127.0.0.1:6379', {
       lazyConnect: true,
       enableOfflineQueue: false,
-      maxRetriesPerRequest: 1
+      maxRetriesPerRequest: 1,
+      retryStrategy: times => Math.min(times * 100, 3000)
     });
   }
   return redisClient;
+}
+
+export async function connectRedis(): Promise<Redis> {
+  const client = getRedisClient();
+  if (client.status !== 'ready' && client.status !== 'connecting') {
+    await client.connect();
+  }
+  return client;
 }
 
 export function setRedisClientForTests(client: Redis) {
@@ -90,7 +99,7 @@ export function createRateLimiter(options: RateLimitOptions, routePath?: string)
   return async function (req: Request & { user?: any }, res: Response, next: NextFunction) {
     const fullPath = req.originalUrl || req.path;
     const routeKey = routePath || req.path;
-    const verifiedUserId = req.user?.sub || req.user?.userId || req.headers['x-user-id'];
+    const verifiedUserId = req.user?.sub || req.user?.userId;
     const clientId = verifiedUserId
       ? String(verifiedUserId)
       : req.ip || '127.0.0.1';

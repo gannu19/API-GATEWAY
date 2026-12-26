@@ -96,21 +96,21 @@ async function verifyClerkToken(token: string): Promise<any> {
   });
 }
 
-export function validateAuthConfig() {
-  const production = process.env.NODE_ENV === 'production';
-  const clerkUrl = clerkJwksUrl();
+export function validateAuthConfig(environment: NodeJS.ProcessEnv = process.env) {
+  const production = environment.NODE_ENV === 'production';
+  const clerkUrl = environment.CLERK_JWKS_URL;
 
-  if (production && allowLegacyJwt()) {
+  if (production && environment.ALLOW_LEGACY_JWT === 'true') {
     throw new Error('ALLOW_LEGACY_JWT=true is not permitted in production');
   }
   if (clerkUrl) {
-    if (!process.env.CLERK_ISSUER) throw new Error('CLERK_ISSUER is required when Clerk is enabled');
-    if (!process.env.CLERK_AUDIENCE) throw new Error('CLERK_AUDIENCE is required when Clerk is enabled');
+    if (!environment.CLERK_ISSUER) throw new Error('CLERK_ISSUER is required when Clerk is enabled');
+    if (!environment.CLERK_AUDIENCE) throw new Error('CLERK_AUDIENCE is required when Clerk is enabled');
   }
-  if (allowLegacyJwt() && !process.env.SECRET_KEY) {
+  if (environment.ALLOW_LEGACY_JWT === 'true' && !environment.SECRET_KEY) {
     throw new Error('SECRET_KEY is required when legacy JWT is enabled');
   }
-  if (!clerkUrl && !allowLegacyJwt()) {
+  if (!clerkUrl && environment.ALLOW_LEGACY_JWT !== 'true') {
     throw new Error('No authentication mode is configured');
   }
 }

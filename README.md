@@ -22,7 +22,7 @@
 
 ## 📌 Overview
 
-The **Distributed API Gateway & Next.js Admin Dashboard** is an enterprise-grade backend infrastructure and frontend observability suite. It provides reverse-proxy routing, sliding-window rate limiting, JWT authentication, fault-tolerant circuit breaking, and load balancing across microservice clusters—paired with a live Postman-style interactive API playground and real-time security stream dashboard.
+The **Distributed API Gateway & Next.js Admin Dashboard** is an enterprise-grade backend infrastructure and frontend observability suite. It provides reverse-proxy routing, Redis token-bucket rate limiting, JWT authentication, fault-tolerant circuit breaking, and load balancing across microservice clusters—paired with a live Postman-style interactive API playground and real-time security stream dashboard.
 
 ---
 
@@ -52,7 +52,7 @@ flowchart TD
     subgraph Gateway["🛡️ Node.js / Express API Gateway (Port 3000)"]
         C{1. CORS & Header Checks}
         D{2. JWT Auth Guard}
-        E{3. Sliding-Window Rate Limiter}
+        E{3. Redis Token-Bucket Rate Limiter}
         F{4. Circuit Breaker Inspection}
         G[5. Round-Robin Load Balancer]
     end
@@ -132,7 +132,7 @@ sequenceDiagram
 | Feature | Description | Tech Stack |
 | :--- | :--- | :--- |
 | **🛡️ Dynamic API Reverse Proxy** | Transparent routing and path rewriting between clients and downstream microservices. | Express Http Proxy |
-| **⏱️ Sliding-Window Rate Limiter** | Prevents abuse by strictly tracking request throughput per IP / Client ID over time windows. | Node.js / Memory / Redis |
+| **⏱️ Redis Token-Bucket Rate Limiter** | Refills and consumes route/user buckets atomically in Redis. | Lua / Redis |
 | **⚡ Circuit Breaker Pattern** | Automatically trips open when service failure rates spike, avoiding cascading outages. | Custom Resilience Logic |
 | **🔄 Round-Robin Load Balancer** | Distributes traffic evenly across replicated instances of mock user microservices. | Dynamic Target Selection |
 | **🔑 JWT Security Pipeline** | Token verification, payload enforcement, and unauthorized access protection. | JsonWebToken |
@@ -264,11 +264,10 @@ Try out the gateway's real-time security and rate-limiting enforcement in 4 quic
 
 | Endpoint | Method | Security | Rate Limit | Target Service | Purpose |
 | :--- | :---: | :---: | :---: | :--- | :--- |
-| `/api/auth/token` | `POST` | Public | None | Gateway Auth | Issues signed JWT access token for testing |
-| `/api/users/profile` | `GET` | Bearer JWT | 10 req/min | User Cluster (`:4001-4005`) | Returns current user profile with load balancer instance ID |
-| `/api/users/list` | `GET` | Bearer JWT | 10 req/min | User Cluster (`:4001-4005`) | Retrieves paginated user list |
-| `/api/orders/my-orders` | `GET` | Bearer JWT | 5 req/min | Order Service (`:4002`) | Retrieves orders for authenticated user |
-| `/health` | `GET` | Public | None | Gateway Server | Health check & microservice status |
+| `/auth/login` | `POST` | Public | 20 tokens / 1/3 tokens per second | User Cluster (`:4001-4005`) | Issues a local legacy JWT for testing |
+| `/api/users/profile` | `GET` | Bearer JWT | 20 tokens / 1/3 tokens per second | User Cluster (`:4001-4005`) | Returns current user profile with load balancer instance ID |
+| `/api/orders/my-orders` | `GET` | Bearer JWT | 5 tokens / 1/12 token per second | Order Service (`:4002`) | Retrieves orders for authenticated user |
+| `/gateway/metrics` | `GET` | Admin Bearer JWT | No route limiter | Gateway Server | Metrics, logs, health, and circuit-breaker status |
 
 </details>
 

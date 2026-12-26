@@ -3,12 +3,12 @@ import 'dotenv/config';
 import express, { Request, Response, NextFunction } from 'express';
 import proxy from 'express-http-proxy';
 import routes, { updateRouteConfig, getTargets } from './config/routes';
-import { authenticateToken } from './middleware/auth';
+import { authenticateToken, requireAdminRole } from './middleware/auth';
 import { createRateLimiter, getRequestLogs, attachServedByToLatestLog } from './middleware/rateLimiter';
 import { getCircuitBreaker, getAllBreakersStatus } from './middleware/circuitBreaker';
 import { loadPersistedData, savePersistedData } from './db/persistence';
 
-const app = express();
+export const app = express();
 const PORT = process.env.GATEWAY_PORT ? parseInt(process.env.GATEWAY_PORT, 10) : 3000;
 
 // Load persisted configuration overrides on startup
@@ -48,14 +48,35 @@ async function checkServiceHealth(target: string) {
   }
 }
 
-// Enable CORS & Custom Telemetry Headers
-app.use((req: Request, res: Response, next: NextFunction) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-  if (req.method === 'OPTIONS') return res.sendStatus(200);
-  next();
-});
+const allowedCorsOrigins = (process.env.CORS_ALLOWED_ORIGINS || 'http://localhost:3005')
+  .split(',')
+  .map(origin => origin.trim())
+  .filter(Boolean);
+
+export function createCorsMiddleware() {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const origin = req.headers.origin;
+    if (origin && !allowedCorsOrigins.includes(origin)) {
+      return res.status(403).json({
+        error: 'Forbidden',
+        message: 'Origin is not allowed.'
+      });
+    }
+    if (origin) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+    }
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Expose-Headers', 'X-Served-By, X-Load-Balancer, X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After');
+    if (req.method === 'OPTIONS') return res.sendStatus(204);
+    next();
+  };
+}
+
+app.use(createCorsMiddleware());
+app.use('/gateway', authenticateToken, requireAdminRole);
 
 // Gateway Telemetry & Management Endpoints
 app.get('/gateway/metrics', async (req: Request, res: Response) => {
@@ -175,6 +196,8 @@ routes.forEach(route => {
   });
 });
 
-app.listen(PORT, () => {
-  console.log(`🚀 API Gateway Server running on http://localhost:${PORT}`);
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`🚀 API Gateway Server running on http://localhost:${PORT}`);
+  });
+}

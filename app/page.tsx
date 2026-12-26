@@ -146,13 +146,20 @@ export default function Dashboard() {
 
   const fetchMetrics = async () => {
     try {
-      const res = await fetch('http://localhost:3000/gateway/metrics');
+      const headers: Record<string, string> = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch('http://localhost:3000/gateway/metrics', { headers });
       if (res.ok) {
         const data: GatewayMetrics = await res.json();
         setMetrics(data);
         setIsGatewayOnline(true);
       } else {
         setIsGatewayOnline(false);
+        setApiResponse({
+          status: res.status,
+          statusText: res.status === 403 ? '403 Admin role required' : `${res.status}`,
+          message: res.status === 401 ? 'Sign in to obtain a valid token.' : 'An admin role is required for gateway endpoints.'
+        });
       }
     } catch (err) {
       setIsGatewayOnline(false);
@@ -297,9 +304,11 @@ export default function Dashboard() {
 
   const handleUpdateRouteLimit = async (path: string, max: number) => {
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
       const res = await fetch('http://localhost:3000/gateway/routes/update', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ path, max })
       });
       if (res.ok) {
@@ -313,9 +322,11 @@ export default function Dashboard() {
 
   const handleResetCircuit = async (target: string) => {
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
       await fetch('http://localhost:3000/gateway/circuit-breaker/reset', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ target })
       });
       fetchMetrics();

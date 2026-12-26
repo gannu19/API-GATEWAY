@@ -6,6 +6,7 @@
     "dev": "next dev -p 3005",
     "build": "next build",
     "start": "next start -p 3005",
+    "test:phase0": "node --test -r ts-node/register test/phase0-security.test.ts",
     "gateway": "ts-node backend/server.ts",
     "user-service": "ts-node backend/mock-services/userService.ts",
     "user-service-2": "ts-node backend/mock-services/userService2.ts",
@@ -17,16 +18,19 @@
   },
   "dependencies": {
     "@clerk/nextjs": "^5.0.0",
+    "@types/supertest": "^7.2.1",
     "chart.js": "^4.5.1",
     "dotenv": "^16.0.0",
     "express": "^4.19.2",
     "express-http-proxy": "^2.0.0",
     "jsonwebtoken": "^9.0.2",
+    "jwks-rsa": "^4.1.0",
     "lucide-react": "^0.378.0",
     "next": "^14.2.3",
     "react": "^18.3.1",
     "react-chartjs-2": "^5.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "supertest": "^7.3.2"
   },
   "devDependencies": {
     "@types/express": "^4.17.21",

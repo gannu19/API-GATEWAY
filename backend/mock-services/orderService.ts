@@ -5,7 +5,29 @@ import express, { Request, Response } from 'express';
 const app = express();
 const PORT = process.env.ORDER_SERVICE_PORT ? parseInt(process.env.ORDER_SERVICE_PORT, 10) : 4002;
 
-app.use(express.json());
+const createdOrders: any[] = [];
+let nextOrderId = 903;
+
+app.post('/api/orders', express.raw({ type: 'application/json', limit: '1mb' }), (req: Request, res: Response) => {
+  let body: any = {};
+  try {
+    body = req.body && req.body.length
+      ? JSON.parse(Buffer.isBuffer(req.body) ? req.body.toString('utf8') : req.body)
+      : {};
+  } catch {
+    return res.status(400).json({ error: 'Bad Request', message: 'Request body must be valid JSON.' });
+  }
+
+  const order = {
+    id: `ORD-${nextOrderId++}`,
+    item: body.item || 'Mock Order',
+    price: body.price || '$0',
+    status: 'Created',
+    quantity: body.quantity || 1
+  };
+  createdOrders.push(order);
+  res.status(201).json(order);
+});
 
 app.get('/api/orders/my-orders', (req: Request, res: Response) => {
   res.json({

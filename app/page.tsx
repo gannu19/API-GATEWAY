@@ -93,10 +93,12 @@ export interface ServiceHealth {
 }
 
 export interface LoadBalancerStats {
+  strategy: string;
   userRouteTargets: string[];
   nextTargetIndex: number;
   nextTarget: string;
   instanceStats: Record<string, number>;
+  activeConnections: Record<string, number>;
 }
 
 export interface GatewayMetrics {
@@ -128,6 +130,7 @@ export default function Dashboard() {
   const [token, setToken] = useState<string>('');
   const [tokenSource, setTokenSource] = useState<'Clerk Auth' | 'Mock JWT' | 'None'>('None');
   const [selectedEndpoint, setSelectedEndpoint] = useState<string>('/api/users/profile');
+  const [idempotencyKey, setIdempotencyKey] = useState<string>('');
   const [apiResponse, setApiResponse] = useState<ApiResponseState | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [simulatingLB, setSimulatingLB] = useState<boolean>(false);
@@ -227,13 +230,20 @@ export default function Dashboard() {
       headers['Content-Type'] = 'application/json';
 
       const isLoginEndpoint = selectedEndpoint === '/auth/login';
+      const isCreateOrderEndpoint = selectedEndpoint === '/api/orders';
       const requestOptions: RequestInit = {
-        method: isLoginEndpoint ? 'POST' : 'GET',
+        method: isLoginEndpoint || isCreateOrderEndpoint ? 'POST' : 'GET',
         headers
       };
 
       if (isLoginEndpoint) {
         requestOptions.body = JSON.stringify({ username: 'sde_user', password: 'pass123' });
+      }
+      if (isCreateOrderEndpoint) {
+        const key = idempotencyKey || crypto.randomUUID();
+        setIdempotencyKey(key);
+        headers['Idempotency-Key'] = key;
+        requestOptions.body = JSON.stringify({ item: 'Dashboard Order', price: '$99', quantity: 1 });
       }
 
       const startTime = performance.now();
@@ -583,7 +593,7 @@ export default function Dashboard() {
               }`}
             >
               <RefreshCw className={`w-4 h-4 ${simulatingLB ? 'animate-spin' : ''}`} />
-              <span>{simulatingLB ? 'Routing Requests Live...' : '🔥 Fire 4 Sequential Requests (Test Round-Robin)'}</span>
+              <span>{simulatingLB ? 'Routing Requests Live...' : `🔥 Fire 4 Sequential Requests (Test ${lbStats?.strategy || 'LB'})`}</span>
             </button>
           </div>
 
@@ -591,7 +601,7 @@ export default function Dashboard() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {targetInstances.map((inst, index) => {
               const status = getServiceStatus(inst.url);
-              const requestCount = lbStats?.instanceStats ? (lbStats.instanceStats[inst.url] || 0) : 0;
+              const requestCount = lbStats?.activeConnections ? (lbStats.activeConnections[inst.url] || 0) : 0;
               const isNextInQueue = lbStats ? lbStats.nextTargetIndex === index : index === 0;
 
               return (
@@ -629,7 +639,7 @@ export default function Dashboard() {
                     </div>
 
                     <div className="flex justify-between items-center text-xs">
-                      <span className="opacity-70">Requests Served:</span>
+                      <span className="opacity-70">Active Connections:</span>
                       <span className="font-mono font-bold text-amber-400 text-sm">{requestCount}</span>
                     </div>
 
@@ -721,8 +731,20 @@ export default function Dashboard() {
                   >
                     <option value="/api/users/profile">GET /api/users/profile (4 Replicas, Limit: 20 req/min)</option>
                     <option value="/api/orders/my-orders">GET /api/orders/my-orders (Port 4002, Limit: 5 req/min)</option>
+                    <option value="/api/orders">POST /api/orders (Idempotent, Limit: 20 req/min)</option>
                     <option value="/auth/login">POST /auth/login (Auth Issuer)</option>
                   </select>
+
+                  {selectedEndpoint === '/api/orders' && (
+                    <input
+                      value={idempotencyKey}
+                      onChange={(event) => setIdempotencyKey(event.target.value)}
+                      placeholder="Idempotency-Key"
+                      className={`w-44 p-2.5 rounded-xl text-xs font-mono border focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                        isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-300 text-slate-900'
+                      }`}
+                    />
+                  )}
 
                   <button
                     onClick={handleExecuteRequest}

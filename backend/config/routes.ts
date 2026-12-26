@@ -25,6 +25,15 @@ const orderServiceUrl = process.env.ORDER_SERVICE_URL || 'http://localhost:4002'
 
 const routes: RouteConfig[] = [
   {
+    id: 'route-orders-create',
+    name: 'Create Order',
+    path: '/api/orders',
+    target: orderServiceUrl,
+    targets: [orderServiceUrl],
+    authRequired: true,
+    rateLimit: { capacity: 20, refillPerSecond: 20 / 60 }
+  },
+  {
     id: 'route-users',
     name: 'User Microservice Profile (4 Replicas)',
     path: '/api/users/profile',

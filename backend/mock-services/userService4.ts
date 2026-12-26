@@ -16,6 +16,8 @@ if (legacyJwtEnabled && !SECRET_KEY) {
 
 app.use(express.json());
 
+const mockDelayMs = parseInt(process.env.MOCK_USER4_DELAY_MS || '0', 10);
+
 app.post('/auth/login', (req: Request, res: Response) => {
   if (!legacyJwtEnabled || !SECRET_KEY) {
     return res.status(503).json({ error: 'Legacy login disabled. Configure Clerk authentication.' });
@@ -29,6 +31,22 @@ app.post('/auth/login', (req: Request, res: Response) => {
 });
 
 app.get('/api/users/profile', (req: Request, res: Response) => {
+  if (mockDelayMs > 0) {
+    setTimeout(() => {
+      res.json({
+        service: 'User Microservice Instance 4 (Port 4005)',
+        status: 'SUCCESS',
+        instanceId: 'USER-REPLICA-4',
+        profile: {
+          userId: req.headers['x-user-id'] || 'USR-101',
+          name: 'Ganapathi Bhukya',
+          role: req.headers['x-user-role'] || 'SDE Developer',
+          location: 'India'
+        }
+      });
+    }, mockDelayMs);
+    return;
+  }
   res.json({
     service: 'User Microservice Instance 4 (Port 4005)',
     status: 'SUCCESS',

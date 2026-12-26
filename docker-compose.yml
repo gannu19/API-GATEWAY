@@ -53,6 +53,7 @@ services:
       - "4005:4005"
     environment:
       - USER_SERVICE_4_PORT=4005
+      - MOCK_USER4_DELAY_MS=${MOCK_USER4_DELAY_MS:-750}
 
   order-service:
     build:
@@ -80,6 +81,10 @@ services:
       - USER_SERVICE_URL_3=http://user-service-3:4004
       - USER_SERVICE_URL_4=http://user-service-4:4005
       - ORDER_SERVICE_URL=http://order-service:4002
+      - LB_STRATEGY=${LB_STRATEGY:-least-connections}
+      - HEALTH_CHECK_TIMEOUT_MS=${HEALTH_CHECK_TIMEOUT_MS:-3000}
+      - PROXY_TIMEOUT_MS=${PROXY_TIMEOUT_MS:-5000}
+      - IDEMPOTENCY_TTL_SECONDS=${IDEMPOTENCY_TTL_SECONDS:-86400}
       - CLERK_JWKS_URL=${CLERK_JWKS_URL:-}
       - CLERK_ISSUER=${CLERK_ISSUER:-}
       - CLERK_AUDIENCE=${CLERK_AUDIENCE:-}

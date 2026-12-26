@@ -37,6 +37,12 @@ let auth: typeof import('../backend/middleware/auth');
 let createCorsMiddleware: typeof import('../backend/server')['createCorsMiddleware'];
 let createRateLimiter: typeof import('../backend/middleware/rateLimiter')['createRateLimiter'];
 let connectRedis: typeof import('../backend/middleware/rateLimiter')['connectRedis'];
+let beginInFlight: typeof import('../backend/server')['beginInFlight'];
+let selectLeastConnectionsTarget: typeof import('../backend/server')['selectLeastConnectionsTarget'];
+let resetActiveConnectionsForTests: typeof import('../backend/server')['resetActiveConnectionsForTests'];
+let getActiveConnections: typeof import('../backend/server')['getActiveConnections'];
+let createIdempotencyMiddleware: typeof import('../backend/middleware/idempotency')['createIdempotencyMiddleware'];
+let markIdempotencyFinished: (recordKey: string, bodyHashValue: string, statusCode: number, body: Buffer, contentType: string, ttlSeconds?: number) => Promise<void>;
 let jwksUrl = '';
 let redisMemory: RedisMemoryServer | undefined;
 
@@ -48,10 +54,18 @@ before(async () => {
   process.env.CLERK_JWKS_URL = jwksUrl;
 
   auth = await import('../backend/middleware/auth');
-  createCorsMiddleware = (await import('../backend/server')).createCorsMiddleware;
+  const serverModule = await import('../backend/server');
+  createCorsMiddleware = serverModule.createCorsMiddleware;
+  beginInFlight = serverModule.beginInFlight;
+  selectLeastConnectionsTarget = serverModule.selectLeastConnectionsTarget;
+  resetActiveConnectionsForTests = serverModule.resetActiveConnectionsForTests;
+  getActiveConnections = serverModule.getActiveConnections;
   const rateLimiterModule = await import('../backend/middleware/rateLimiter');
   createRateLimiter = rateLimiterModule.createRateLimiter;
   connectRedis = rateLimiterModule.connectRedis;
+  const idempotencyModule = await import('../backend/middleware/idempotency');
+  createIdempotencyMiddleware = idempotencyModule.createIdempotencyMiddleware;
+  markIdempotencyFinished = (idempotencyModule as any).markIdempotencyFinished;
 
   redisMemory = await RedisMemoryServer.create();
   await redisMemory.start();
@@ -283,7 +297,6 @@ test('Redis outage fails closed with 503', async () => {
     retryStrategy: () => null
   });
   downRedis.on('error', () => undefined);
-  await workingRedis.quit();
   rateLimiterModule.setRedisClientForTests(downRedis);
 
   const app = express();
@@ -293,7 +306,8 @@ test('Redis outage fails closed with 503', async () => {
 
   const response = await request(app).get('/api/users/profile');
   assert.equal(response.status, 503);
-  await downRedis.quit().catch(() => undefined);
+  downRedis.disconnect(false);
+  rateLimiterModule.setRedisClientForTests(workingRedis);
 });
 
 test('CORS allows the configured dashboard origin and rejects others', async () => {
@@ -318,4 +332,191 @@ test('circuit breaker allows only one half-open trial', () => {
   assert.equal(breaker.canRequest(), false);
   breaker.recordSuccess();
   assert.equal(breaker.state, 'CLOSED');
+});
+
+test('least connections rotates ties and in-flight counts return to zero', () => {
+  resetActiveConnectionsForTests();
+  const targets = ['http://slow:4005', 'http://fast:4001'];
+  const first = selectLeastConnectionsTarget('test-least', targets);
+  const second = selectLeastConnectionsTarget('test-least', targets);
+  assert.ok(first);
+  assert.ok(second);
+  assert.equal(first, second === targets[1] ? targets[0] : targets[1]);
+  assert.equal(getActiveConnections(targets[0]), 0);
+  assert.equal(getActiveConnections(targets[1]), 0);
+});
+
+test('in-flight counter decrements once on success, error, timeout and disconnect', () => {
+  resetActiveConnectionsForTests();
+  const req = new (require('node:events').EventEmitter)();
+  const res = new (require('node:events').EventEmitter)();
+  const release = beginInFlight(req as any, res as any, 'http://target:4001');
+  assert.equal(getActiveConnections('http://target:4001'), 1);
+  release();
+  release();
+  res.emit('finish');
+  res.emit('close');
+  assert.equal(getActiveConnections('http://target:4001'), 0);
+
+  const timeoutReq = new (require('node:events').EventEmitter)();
+  const timeoutRes = new (require('node:events').EventEmitter)();
+  beginInFlight(timeoutReq as any, timeoutRes as any, 'http://target:4001');
+  timeoutReq.emit('aborted');
+  timeoutRes.emit('close');
+  assert.equal(getActiveConnections('http://target:4001'), 0);
+});
+
+test('idempotency returns 400 for missing key and 422 for different body', async () => {
+  const app = express();
+  app.use(express.raw({ type: 'application/json', limit: '1mb' }));
+  app.use((req: any, _res: Response, next: NextFunction) => {
+    req.rawBodyBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from('{}');
+    req.user = { sub: 'idem-user' };
+    next();
+  });
+  app.post('/api/orders',
+    createIdempotencyMiddleware(60),
+    (_req: Request, res: Response) => res.status(201).send('{"id":"ORD-903"}'));
+
+  const missing = await request(app).post('/api/orders').send({ item: 'Laptop' });
+  assert.equal(missing.status, 400);
+
+  const first = await request(app).post('/api/orders')
+    .set('Idempotency-Key', 'order-key-mismatch')
+    .set('Content-Type', 'application/json')
+    .send({ item: 'Laptop' });
+  assert.equal(first.status, 201);
+
+  const mismatch = await request(app).post('/api/orders')
+    .set('Idempotency-Key', 'order-key-mismatch')
+    .set('Content-Type', 'application/json')
+    .send({ item: 'Phone' });
+  assert.equal(mismatch.status, 422);
+});
+
+test('idempotency replay returns saved response and running returns 409', async () => {
+  const app = express();
+  app.use(express.raw({ type: 'application/json', limit: '1mb' }));
+  app.use((req: any, _res: Response, next: NextFunction) => {
+    req.rawBodyBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from('{}');
+    req.user = { sub: 'idem-replay-user' };
+    next();
+  });
+  app.post('/api/orders',
+    createIdempotencyMiddleware(60),
+    async (req: any, res: Response) => {
+      await markIdempotencyFinished(
+        req.idempotencyRecordKey,
+        require('node:crypto').createHash('sha256').update(req.rawBodyBuffer).digest('hex'),
+        201,
+        Buffer.from('{"id":"ORD-904"}'),
+        'application/json',
+        60
+      );
+      res.status(201).json({ id: 'ORD-904' });
+    });
+
+  const first = await request(app).post('/api/orders')
+    .set('Idempotency-Key', 'order-replay-key')
+    .set('Content-Type', 'application/json')
+    .send({ item: 'Monitor' });
+  assert.equal(first.status, 201);
+
+  const replay = await request(app).post('/api/orders')
+    .set('Idempotency-Key', 'order-replay-key')
+    .set('Content-Type', 'application/json')
+    .send({ item: 'Monitor' });
+  assert.equal(replay.status, 201);
+  assert.equal(replay.body.id, 'ORD-904');
+});
+
+test('same idempotency key remains 409 while backend request is running', async () => {
+  const app = express();
+  app.use(express.raw({ type: 'application/json', limit: '1mb' }));
+  app.use((req: any, _res: Response, next: NextFunction) => {
+    req.rawBodyBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from('{}');
+    req.user = { sub: 'idem-running-user' };
+    next();
+  });
+  app.post('/api/orders',
+    createIdempotencyMiddleware(60),
+    (_req: Request, res: Response) => res.status(202).json({ status: 'running' }));
+
+  const first = await request(app).post('/api/orders')
+    .set('Idempotency-Key', 'running-key')
+    .set('Content-Type', 'application/json')
+    .send({ item: 'Table' });
+  assert.equal(first.status, 202);
+
+  const second = await request(app).post('/api/orders')
+    .set('Idempotency-Key', 'running-key')
+    .set('Content-Type', 'application/json')
+    .send({ item: 'Table' });
+  assert.equal(second.status, 409);
+});
+
+test('twenty simultaneous identical orders create exactly one backend order', async () => {
+  let orderCount = 0;
+  const app = express();
+  app.use(express.raw({ type: 'application/json', limit: '1mb' }));
+  app.use((req: any, _res: Response, next: NextFunction) => {
+    req.rawBodyBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from('{}');
+    req.user = { sub: 'idem-20-user' };
+    next();
+  });
+  app.post('/api/orders',
+    createIdempotencyMiddleware(60),
+    async (req: any, res: Response) => {
+      orderCount++;
+      await markIdempotencyFinished(
+        req.idempotencyRecordKey,
+        require('node:crypto').createHash('sha256').update(req.rawBodyBuffer).digest('hex'),
+        201,
+        Buffer.from('{"id":"ORD-905"}'),
+        'application/json',
+        60
+      );
+      res.status(201).json({ id: 'ORD-905' });
+    });
+
+  const responses = await Promise.all(Array.from({ length: 20 }, () =>
+    request(app).post('/api/orders')
+      .set('Idempotency-Key', 'order-20-key')
+      .set('Content-Type', 'application/json')
+      .send({ item: 'Keyboard', quantity: 1 })
+  ));
+
+  assert.equal(orderCount, 1);
+  assert.equal(responses.filter(response => response.status === 201).length >= 1, true);
+});
+
+test('idempotency returns 503 when Redis is unavailable', async () => {
+  const rateLimiterModule = await import('../backend/middleware/rateLimiter');
+  const workingRedis = rateLimiterModule.getRedisClient();
+  const downRedis = new Redis(1, '127.0.0.1', {
+    lazyConnect: true,
+    enableOfflineQueue: false,
+    maxRetriesPerRequest: 0,
+    retryStrategy: () => null
+  });
+  downRedis.on('error', () => undefined);
+  rateLimiterModule.setRedisClientForTests(downRedis);
+
+  const app = express();
+  app.use(express.raw({ type: 'application/json', limit: '1mb' }));
+  app.use((req: any, _res: Response, next: NextFunction) => {
+    req.rawBodyBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from('{}');
+    req.user = { sub: 'idem-down-user' };
+    next();
+  });
+  app.post('/api/orders',
+    createIdempotencyMiddleware(60),
+    (_req: Request, res: Response) => res.sendStatus(201));
+
+  const response = await request(app).post('/api/orders')
+    .set('Idempotency-Key', 'down-key')
+    .send({ item: 'Laptop' });
+  assert.equal(response.status, 503);
+  downRedis.disconnect(false);
+  rateLimiterModule.setRedisClientForTests(workingRedis);
 });

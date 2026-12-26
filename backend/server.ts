@@ -7,6 +7,7 @@ import { authenticateToken, requireAdminRole, validateAuthConfig } from './middl
 import { connectRedis, createRateLimiter, getRequestLogs, attachServedByToLatestLog } from './middleware/rateLimiter';
 import { getCircuitBreaker, getAllBreakersStatus } from './middleware/circuitBreaker';
 import { loadPersistedData, savePersistedData } from './db/persistence';
+import { bodyHash, createIdempotencyMiddleware, markIdempotencyFinished, IdempotencyRequest } from './middleware/idempotency';
 
 export const app = express();
 const PORT = process.env.GATEWAY_PORT ? parseInt(process.env.GATEWAY_PORT, 10) : 3000;
@@ -21,9 +22,76 @@ if (persisted.routeConfigs) {
   });
 }
 
-// Track round-robin indices per route
+const lbStrategy = (process.env.LB_STRATEGY || 'least-connections').toLowerCase();
 const roundRobinIndices: Record<string, number> = {};
-routes.forEach(r => { roundRobinIndices[r.id] = 0; });
+const rotationIndices: Record<string, number> = {};
+const activeConnections = new Map<string, number>();
+const healthStatus = new Map<string, boolean>();
+routes.forEach(r => {
+  roundRobinIndices[r.id] = 0;
+  rotationIndices[r.id] = 0;
+  getTargets(r).forEach(target => {
+    activeConnections.set(target, 0);
+    healthStatus.set(target, true);
+  });
+});
+
+export function getActiveConnections(target: string): number {
+  return activeConnections.get(target) || 0;
+}
+
+export function getActiveConnectionsMetrics(): Record<string, number> {
+  return Object.fromEntries(Array.from(activeConnections.entries()));
+}
+
+export function resetActiveConnectionsForTests(): void {
+  activeConnections.forEach((_count, target) => activeConnections.set(target, 0));
+}
+
+export function beginInFlight(req: Request, res: Response, target: string): () => void {
+  activeConnections.set(target, getActiveConnections(target) + 1);
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    activeConnections.set(target, Math.max(0, getActiveConnections(target) - 1));
+  };
+  req.once('aborted', release);
+  res.once('finish', release);
+  res.once('close', release);
+  return release;
+}
+
+export function selectLeastConnectionsTarget(routeId: string, targets: string[]): string | undefined {
+  const available = targets.filter(target => {
+    if (healthStatus.get(target) === false) return false;
+    const breaker = getCircuitBreaker(target);
+    return breaker.canRequest();
+  });
+  if (available.length === 0) return undefined;
+
+  let minimum = Number.POSITIVE_INFINITY;
+  for (const target of available) {
+    minimum = Math.min(minimum, getActiveConnections(target));
+  }
+  const tied = available.filter(target => getActiveConnections(target) === minimum);
+  const start = rotationIndices[routeId] || 0;
+  const selected = tied[start % tied.length];
+  rotationIndices[routeId] = (tied.indexOf(selected) + start + 1) % tied.length;
+  return selected;
+}
+
+export function selectRouteTarget(routeId: string, targets: string[]): string | undefined {
+  if (lbStrategy === 'round-robin') {
+    const available = targets.filter(target => healthStatus.get(target) !== false && getCircuitBreaker(target).canRequest());
+    if (available.length === 0) return undefined;
+    const currentIndex = roundRobinIndices[routeId] || 0;
+    const selected = available[currentIndex % available.length];
+    roundRobinIndices[routeId] = (currentIndex + 1) % available.length;
+    return selected;
+  }
+  return selectLeastConnectionsTarget(routeId, targets);
+}
 
 async function checkServiceHealth(target: string) {
   try {
@@ -36,6 +104,7 @@ async function checkServiceHealth(target: string) {
     });
     clearTimeout(timeout);
     const body = await response.json();
+    healthStatus.set(target, response.ok);
     return {
       target,
       status: response.ok ? 'UP' : 'DOWN',
@@ -43,6 +112,7 @@ async function checkServiceHealth(target: string) {
       details: body
     };
   } catch (error) {
+    healthStatus.set(target, false);
     return {
       target,
       status: 'DOWN',
@@ -72,8 +142,8 @@ export function createCorsMiddleware() {
       res.setHeader('Access-Control-Allow-Credentials', 'true');
     }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-    res.setHeader('Access-Control-Expose-Headers', 'X-Served-By, X-Load-Balancer, X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Idempotency-Key');
+    res.setHeader('Access-Control-Expose-Headers', 'X-Served-By, X-Load-Balancer, X-Active-Connections, X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
   };
@@ -109,10 +179,12 @@ app.get('/gateway/metrics', async (req: Request, res: Response) => {
     circuitBreakers: getAllBreakersStatus(),
     serviceHealth: healthResults,
     loadBalancerStats: {
+      strategy: lbStrategy,
       userRouteTargets: userTargets,
       nextTargetIndex: currentPointerIndex,
       nextTarget: userTargets[currentPointerIndex] || '',
-      instanceStats: instanceStats
+      instanceStats: instanceStats,
+      activeConnections: getActiveConnectionsMetrics()
     }
   });
 });
@@ -147,6 +219,7 @@ app.get('/gateway/service-health', async (req: Request, res: Response) => {
 
 // Configure Gateway Proxy Routes with Round-Robin Load Balancing & Circuit Breaker Isolation
 routes.forEach(route => {
+  if (route.id === 'route-orders-create') return;
   const middlewares: any[] = [];
 
   middlewares.push((req: Request, res: Response, next: NextFunction) => {
@@ -162,36 +235,43 @@ routes.forEach(route => {
 
   app.use(route.path, middlewares, (req: Request, res: Response, next: NextFunction) => {
     const targets = getTargets(route);
-    const currentIndex = (roundRobinIndices[route.id] || 0) % targets.length;
-    const targetUrl = targets[currentIndex];
-    roundRobinIndices[route.id] = currentIndex + 1;
+    const targetUrl = selectRouteTarget(route.id, targets);
+    if (!targetUrl) {
+      return res.status(503).json({
+        error: 'Service Unavailable',
+        message: `No healthy target is available for ${route.path}.`
+      });
+    }
 
     attachServedByToLatestLog(req.originalUrl || req.path, targetUrl);
 
     const breaker = getCircuitBreaker(targetUrl);
-
-    if (!breaker.canRequest()) {
-      return res.status(503).json({
-        error: 'Service Unavailable',
-        message: `Circuit Breaker is OPEN for ${route.path}. Target ${targetUrl} isolated.`
-      });
-    }
+    const releaseConnection = beginInFlight(req, res, targetUrl);
 
     res.setHeader('X-Served-By', targetUrl);
-    res.setHeader('X-Load-Balancer', `Round-Robin (Instance ${currentIndex + 1} of ${targets.length})`);
-    res.setHeader('Access-Control-Expose-Headers', 'X-Served-By, X-Load-Balancer, X-RateLimit-Limit, X-RateLimit-Remaining');
+    res.setHeader('X-Load-Balancer', lbStrategy);
+    res.setHeader('X-Active-Connections', getActiveConnections(targetUrl));
+    res.setHeader('Access-Control-Expose-Headers', 'X-Served-By, X-Load-Balancer, X-Active-Connections, X-RateLimit-Limit, X-RateLimit-Remaining');
 
     proxy(targetUrl, {
       parseReqBody: false,
       timeout: parseInt(process.env.PROXY_TIMEOUT_MS || '5000', 10),
       proxyReqPathResolver: (req: Request) => req.originalUrl,
       userResDecorator: (proxyRes: any, proxyResData: any) => {
-        if (proxyRes.statusCode >= 500) breaker.recordFailure();
-        else breaker.recordSuccess();
+        if (proxyRes.statusCode >= 500) {
+          breaker.recordFailure();
+          healthStatus.set(targetUrl, false);
+        } else {
+          breaker.recordSuccess();
+          healthStatus.set(targetUrl, true);
+        }
+        releaseConnection();
         return proxyResData;
       },
       proxyErrorHandler: (err: any, res: Response) => {
         breaker.recordFailure();
+        healthStatus.set(targetUrl, false);
+        releaseConnection();
         res.status(502).json({
           error: 'Bad Gateway',
           message: `Connection failed to downstream microservice target at ${targetUrl}.`
@@ -200,6 +280,69 @@ routes.forEach(route => {
     })(req, res, next);
   });
 });
+
+app.post('/api/orders',
+  authenticateToken,
+  express.raw({ type: 'application/json', limit: '1mb' }),
+  (req: Request, res: Response, next: NextFunction) => {
+    (req as IdempotencyRequest).rawBodyBuffer = Buffer.isBuffer(req.body)
+      ? req.body
+      : Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {}));
+    next();
+  },
+  createIdempotencyMiddleware(parseInt(process.env.IDEMPOTENCY_TTL_SECONDS || '86400', 10)),
+  createRateLimiter(routes.find(route => route.id === 'route-orders-create')?.rateLimit || { capacity: 20, refillPerSecond: 20 / 60 }, '/api/orders'),
+  (req: Request, res: Response, next: NextFunction) => {
+    const route = routes.find(item => item.id === 'route-orders-create');
+    if (!route) return res.status(500).json({ error: 'Server Error', message: 'Order route is not configured.' });
+    const targetUrl = selectRouteTarget(route.id, getTargets(route));
+    if (!targetUrl) return res.status(503).json({ error: 'Service Unavailable', message: 'No healthy target is available for /api/orders.' });
+
+    const idempotencyReq = req as IdempotencyRequest;
+    const breaker = getCircuitBreaker(targetUrl);
+    const releaseConnection = beginInFlight(req, res, targetUrl);
+    res.setHeader('X-Served-By', targetUrl);
+    res.setHeader('X-Load-Balancer', lbStrategy);
+    res.setHeader('X-Active-Connections', getActiveConnections(targetUrl));
+
+    proxy(targetUrl, {
+      parseReqBody: false,
+      timeout: parseInt(process.env.PROXY_TIMEOUT_MS || '5000', 10),
+      proxyReqPathResolver: () => '/api/orders',
+      proxyReqBodyDecorator: () => idempotencyReq.rawBodyBuffer || Buffer.alloc(0),
+      userResDecorator: (proxyRes: any, proxyResData: any) => {
+        if (proxyRes.statusCode >= 500) {
+          breaker.recordFailure();
+          healthStatus.set(targetUrl, false);
+        } else {
+          breaker.recordSuccess();
+          healthStatus.set(targetUrl, true);
+        }
+        releaseConnection();
+        if (idempotencyReq.idempotencyRecordKey && idempotencyReq.rawBodyBuffer) {
+          void markIdempotencyFinished(
+            idempotencyReq.idempotencyRecordKey,
+            bodyHash(idempotencyReq.rawBodyBuffer),
+            proxyRes.statusCode,
+            Buffer.isBuffer(proxyResData) ? proxyResData : Buffer.from(JSON.stringify(proxyResData)),
+            proxyRes.headers['content-type'] || 'application/json',
+            parseInt(process.env.IDEMPOTENCY_TTL_SECONDS || '86400', 10)
+          ).catch(() => undefined);
+        }
+        return proxyResData;
+      },
+      proxyErrorHandler: (err: any, proxyResponse: Response) => {
+        breaker.recordFailure();
+        healthStatus.set(targetUrl, false);
+        releaseConnection();
+        proxyResponse.status(502).json({
+          error: 'Bad Gateway',
+          message: 'Order could not be confirmed; the request was not retried automatically.'
+        });
+      }
+    })(req, res, next);
+  }
+);
 
 export async function startGateway() {
   validateAuthConfig();

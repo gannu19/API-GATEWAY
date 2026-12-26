@@ -3,72 +3,116 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import jwksClient from 'jwks-rsa';
 
-export const SECRET_KEY = process.env.SECRET_KEY || 'super_secret_sde_placement_key';
-const clerkJwksUrl = process.env.CLERK_JWKS_URL;
-const clerkIssuer = process.env.CLERK_ISSUER;
-const clerkAudience = process.env.CLERK_AUDIENCE;
-const allowLegacyJwt = process.env.ALLOW_LEGACY_JWT !== 'false';
+export const SECRET_KEY = process.env.SECRET_KEY;
+const roleClaimName = process.env.AUTH_ROLE_CLAIM || 'role';
 
-const client = clerkJwksUrl
-  ? jwksClient({
-      jwksUri: clerkJwksUrl,
+class SigningKeyUnavailableError extends Error {}
+
+function readJwtHeader(token: string): jwt.JwtHeader | undefined {
+  const [encodedHeader] = token.split('.');
+  if (!encodedHeader) return undefined;
+  try {
+    return JSON.parse(Buffer.from(encodedHeader, 'base64url').toString('utf8')) as jwt.JwtHeader;
+  } catch {
+    return undefined;
+  }
+}
+
+function clerkJwksUrl() {
+  return process.env.CLERK_JWKS_URL;
+}
+
+function allowLegacyJwt() {
+  return process.env.ALLOW_LEGACY_JWT === 'true';
+}
+
+let jwksClientInstance: ReturnType<typeof jwksClient> | undefined;
+let jwksClientUrl: string | undefined;
+
+function getJwksClient() {
+  const url = clerkJwksUrl();
+  if (!url) return undefined;
+  if (!jwksClientInstance || jwksClientUrl !== url) {
+    jwksClientUrl = url;
+    jwksClientInstance = jwksClient({
+      jwksUri: url,
       cache: true,
       cacheMaxAge: 10 * 60 * 1000,
       rateLimit: true
-    })
-  : null;
+    });
+  }
+  return jwksClientInstance;
+}
 
 export interface AuthenticatedRequest extends Request {
   user?: any;
 }
 
-function getUserRole(decoded: any): string | undefined {
-  return decoded.role
-    || decoded.user_role
-    || decoded.org_role
-    || decoded.metadata?.role
-    || decoded['urn:clerk:role'];
+export function getUserRole(decoded: any): string | undefined {
+  const value = roleClaimName.split('.').reduce((current, key) => current?.[key], decoded);
+  return typeof value === 'string' ? value : undefined;
 }
 
 export function hasAdminRole(req: AuthenticatedRequest): boolean {
-  const role = String(
-    req.user?.role
-      || req.user?.user_role
-      || req.user?.org_role
-      || req.user?.metadata?.role
-      || req.headers['x-user-role']
-      || ''
-  ).toLowerCase();
+  const role = String(getUserRole(req.user) || '').toLowerCase();
   return role === 'admin' || role === 'org:admin';
 }
 
 async function verifyClerkToken(token: string): Promise<any> {
+  const client = getJwksClient();
+  const issuer = process.env.CLERK_ISSUER;
+  const audience = process.env.CLERK_AUDIENCE;
   if (!client) {
-    throw new Error('CLERK_JWKS_URL is not configured');
+    throw new SigningKeyUnavailableError('CLERK_JWKS_URL is not configured');
   }
 
-  const getSigningKey = (header: jwt.JwtHeader, callback: (error: Error | null, key?: string) => void) => {
-    if (!header.kid) {
-      callback(new Error('JWT header does not contain a kid'));
-      return;
-    }
-    client.getSigningKey(header.kid, (error, key) => {
-      callback(error, key?.getPublicKey());
+  const header = readJwtHeader(token);
+  const kid = header?.kid;
+  if (!kid) {
+    throw new SigningKeyUnavailableError('JWT header does not contain a kid');
+  }
+
+  const signingKey = await new Promise<string>((resolve, reject) => {
+    client.getSigningKey(kid, (error, key) => {
+      if (error || !key) {
+        reject(new SigningKeyUnavailableError('Unable to fetch signing key'));
+        return;
+      }
+      resolve(key.getPublicKey());
     });
-  };
+  });
 
   return new Promise((resolve, reject) => {
     jwt.verify(
       token,
-      getSigningKey,
+      signingKey,
       {
         algorithms: ['RS256'],
-        issuer: clerkIssuer,
-        audience: clerkAudience
+        issuer,
+        audience
       },
       (error, decoded) => error ? reject(error) : resolve(decoded)
     );
   });
+}
+
+export function validateAuthConfig() {
+  const production = process.env.NODE_ENV === 'production';
+  const clerkUrl = clerkJwksUrl();
+
+  if (production && allowLegacyJwt()) {
+    throw new Error('ALLOW_LEGACY_JWT=true is not permitted in production');
+  }
+  if (clerkUrl) {
+    if (!process.env.CLERK_ISSUER) throw new Error('CLERK_ISSUER is required when Clerk is enabled');
+    if (!process.env.CLERK_AUDIENCE) throw new Error('CLERK_AUDIENCE is required when Clerk is enabled');
+  }
+  if (allowLegacyJwt() && !process.env.SECRET_KEY) {
+    throw new Error('SECRET_KEY is required when legacy JWT is enabled');
+  }
+  if (!clerkUrl && !allowLegacyJwt()) {
+    throw new Error('No authentication mode is configured');
+  }
 }
 
 export async function authenticateToken(req: AuthenticatedRequest, res: Response, next: NextFunction) {
@@ -82,33 +126,68 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
     });
   }
 
-  try {
-    const clerkDecoded = await verifyClerkToken(token);
-    req.user = clerkDecoded;
-    req.headers['x-user-id'] = clerkDecoded.sub || 'CLERK-USER';
-    req.headers['x-user-role'] = getUserRole(clerkDecoded) || 'Clerk Authenticated User';
-    return next();
-  } catch (clerkError) {
-    if (!allowLegacyJwt) {
-      return res.status(403).json({
-        error: 'Forbidden',
-        message: 'Invalid or expired JWT token signature.'
-      });
-    }
+  const parts = authHeader.trim().split(/\s+/);
+  if (parts.length !== 2 || parts[0].toLowerCase() !== 'bearer') {
+    return res.status(401).json({
+      error: 'Unauthorized',
+      message: 'Access denied. Invalid Authorization header.'
+    });
+  }
 
+  const algorithm = readJwtHeader(token)?.alg;
+
+  if (algorithm === 'RS256') {
     try {
-      const decoded = jwt.verify(token, SECRET_KEY) as jwt.JwtPayload;
-      req.user = decoded;
-      req.headers['x-user-id'] = decoded.userId || 'USR-101';
-      req.headers['x-user-role'] = getUserRole(decoded) || 'SDE Developer';
+      const clerkDecoded = await verifyClerkToken(token);
+      req.user = clerkDecoded;
+      req.headers['x-user-id'] = clerkDecoded.sub || 'CLERK-USER';
+      req.headers['x-user-role'] = getUserRole(clerkDecoded) || '';
       return next();
-    } catch {
-      return res.status(403).json({
-        error: 'Forbidden',
-        message: 'Invalid or expired JWT token signature.'
+    } catch (error) {
+      if (error instanceof SigningKeyUnavailableError) {
+        return res.status(503).json({
+          error: 'Service Unavailable',
+          message: 'Unable to retrieve the token signing key.'
+        });
+      }
+      return res.status(401).json({
+        error: 'Unauthorized',
+        message: 'Invalid or expired JWT token.'
       });
     }
   }
+
+  if (algorithm === 'HS256') {
+    if (!allowLegacyJwt()) {
+      return res.status(401).json({
+        error: 'Unauthorized',
+        message: 'Legacy JWT authentication is disabled.'
+      });
+    }
+    if (!process.env.SECRET_KEY) {
+      return res.status(503).json({
+        error: 'Service Unavailable',
+        message: 'Legacy JWT signing secret is not configured.'
+      });
+    }
+    try {
+      const decoded = jwt.verify(token, process.env.SECRET_KEY, { algorithms: ['HS256'] }) as jwt.JwtPayload;
+      req.user = decoded;
+      req.headers['x-user-id'] = decoded.userId || 'USR-101';
+      req.headers['x-user-role'] = getUserRole(decoded) || '';
+      return next();
+    } catch {
+      return res.status(401).json({
+        error: 'Unauthorized',
+        message: 'Invalid or expired JWT token.'
+      });
+    }
+  }
+
+  return res.status(401).json({
+    error: 'Unauthorized',
+    message: 'Invalid or unsupported JWT token.'
+  });
 }
 
 export function requireAdminRole(req: AuthenticatedRequest, res: Response, next: NextFunction) {

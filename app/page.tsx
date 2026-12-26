@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth, SignedIn, SignedOut, SignInButton, UserButton } from '@clerk/nextjs';
 import { 
   Chart as ChartJS, 
@@ -133,6 +133,7 @@ export default function Dashboard() {
   const [simulatingLB, setSimulatingLB] = useState<boolean>(false);
   const [editingRouteId, setEditingRouteId] = useState<string | null>(null);
   const [newRateLimitMax, setNewRateLimitMax] = useState<number>(10);
+  const tokenRef = useRef(token);
 
   const { getToken, isSignedIn } = useAuth();
 
@@ -147,7 +148,7 @@ export default function Dashboard() {
   const fetchMetrics = async () => {
     try {
       const headers: Record<string, string> = {};
-      if (token) headers['Authorization'] = `Bearer ${token}`;
+      if (tokenRef.current) headers['Authorization'] = `Bearer ${tokenRef.current}`;
       const res = await fetch('http://localhost:3000/gateway/metrics', { headers });
       if (res.ok) {
         const data: GatewayMetrics = await res.json();
@@ -167,10 +168,11 @@ export default function Dashboard() {
   };
 
   useEffect(() => {
+    tokenRef.current = token;
     fetchMetrics();
     const interval = setInterval(fetchMetrics, 2500);
     return () => clearInterval(interval);
-  }, []);
+  }, [token]);
 
   useEffect(() => {
     async function fetchClerkToken() {
@@ -178,6 +180,7 @@ export default function Dashboard() {
         try {
           const clerkJwt = await getToken();
           if (clerkJwt) {
+            tokenRef.current = clerkJwt;
             setToken(clerkJwt);
             setTokenSource('Clerk Auth');
           }

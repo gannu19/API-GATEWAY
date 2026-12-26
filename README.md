@@ -196,6 +196,31 @@ npm run dev
 
 ---
 
+## 🔐 Authentication Configuration
+
+Production must use Clerk:
+
+```bash
+CLERK_JWKS_URL=https://<clerk-instance>/.well-known/jwks.json
+CLERK_ISSUER=https://<clerk-instance>
+CLERK_AUDIENCE=<your-api-audience>
+ALLOW_LEGACY_JWT=false
+```
+
+For a local legacy demo only, set `ALLOW_LEGACY_JWT=true` and provide `SECRET_KEY`. Legacy HMAC tokens are disabled by default and are refused when `NODE_ENV=production`.
+
+The gateway reads exactly one role claim. Its name defaults to `role` and can be changed with `AUTH_ROLE_CLAIM`. Create a Clerk JWT template with a custom claim, for example:
+
+```json
+{
+  "role": "{{user.public_metadata.role}}"
+}
+```
+
+Set `AUTH_ROLE_CLAIM=role` to read that claim. Assign `admin` as the value to permit `/gateway/*` operations. Do not set both `org_role` and `role` because the gateway reads only the configured claim.
+
+---
+
 ## 🧪 Interactive Playground Guide
 
 Try out the gateway's real-time security and rate-limiting enforcement in 4 quick steps:

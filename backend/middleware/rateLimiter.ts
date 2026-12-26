@@ -19,14 +19,15 @@ const memoryStore = new Map<string, number[]>();
 const persisted = loadPersistedData();
 const requestLogs: RequestLog[] = persisted.logs || [];
 
-export function createRateLimiter(options: RateLimitOptions) {
+export function createRateLimiter(options: RateLimitOptions, routePath?: string) {
   const windowMs = options.windowMs || 60000;
   const max = options.max || 5;
 
   return function (req: Request & { user?: any }, res: Response, next: NextFunction) {
     const clientId = req.user ? req.user.userId : req.ip || '127.0.0.1';
     const fullPath = req.originalUrl || req.path;
-    const key = `ratelimit:${fullPath}:${clientId}`;
+    const routeKey = routePath || req.path;
+    const key = `ratelimit:${routeKey}:${clientId}`;
     const now = Date.now();
     const windowStart = now - windowMs;
 

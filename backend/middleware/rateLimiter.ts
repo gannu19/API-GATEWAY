@@ -3,6 +3,7 @@ import { Request, Response, NextFunction } from 'express';
 import { RateLimitOptions } from '../config/routes';
 import { flushPersistedData, loadPersistedData, queuePersistedData } from '../db/persistence';
 import Redis from 'ioredis';
+import { markStage, nowMs, TimedRequest } from '../metrics/timing';
 
 export interface RequestLog {
   id: string;
@@ -107,6 +108,7 @@ export function createRateLimiter(options: RateLimitOptions, routePath?: string)
 
     let result: number[];
     try {
+      const redisStart = nowMs();
       result = await getRedisClient().eval(
         consumeTokenBucketScript,
         1,
@@ -115,6 +117,7 @@ export function createRateLimiter(options: RateLimitOptions, routePath?: string)
         String(refillPerSecond),
         '3600000'
       ) as number[];
+      markStage(req as TimedRequest, 'redisMs', nowMs() - redisStart);
     } catch {
       res.setHeader('X-RateLimit-Limit', capacity);
       res.setHeader('X-RateLimit-Remaining', 0);
@@ -130,7 +133,9 @@ export function createRateLimiter(options: RateLimitOptions, routePath?: string)
       };
       requestLogs.unshift(unavailableLog);
       if (requestLogs.length > 100) requestLogs.pop();
+      const logStart = nowMs();
       queuePersistedData({ logs: requestLogs.slice(0, 50) });
+      markStage(req as TimedRequest, 'logMs', nowMs() - logStart);
 
       return res.status(503).json({
         error: 'Service Unavailable',
@@ -154,7 +159,9 @@ export function createRateLimiter(options: RateLimitOptions, routePath?: string)
     if (requestLogs.length > 100) requestLogs.pop();
 
     // Async persistence write
+    const logStart = nowMs();
     queuePersistedData({ logs: requestLogs.slice(0, 50) });
+    markStage(req as TimedRequest, 'logMs', nowMs() - logStart);
 
     if (!isAllowed) {
       res.setHeader('Retry-After', retryAfter);

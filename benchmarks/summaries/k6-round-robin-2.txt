@@ -1,0 +1,25 @@
+{
+    "strategy":  "round-robin",
+    "run":  2,
+    "vus":  100,
+    "duration":  "30s",
+    "slowDelayMs":  750,
+    "testRateLimitCapacity":  10000,
+    "testRateLimitRefillPerSecond":  1000,
+    "httpReqs":  0,
+    "httpReqFailedRate":  null,
+    "httpReqDurationP95Ms":  null,
+    "activeGatewayStrategy":  "round-robin",
+    "elapsedSeconds":  31.674,
+    "gatewayCpuSecondsDelta":  49,
+    "k6CpuSecondsDelta":  16,
+    "gatewayWorkingSetBytes":  559325184,
+    "gatewayWorkingSetDeltaBytes":  138571776,
+    "replicaCounts":  {
+                          "4001":  0,
+                          "4003":  0,
+                          "4004":  0,
+                          "4005":  0,
+                          "other":  0
+                      }
+}

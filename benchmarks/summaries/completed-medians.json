@@ -1,0 +1,76 @@
+[
+    {
+        "strategy":  "round-robin",
+        "completedRuns":  3,
+        "medianHttpReqDurationP95Ms":  840.74,
+        "runs":  [
+                     {
+                         "strategy":  "round-robin",
+                         "run":  2,
+                         "httpReqs":  10248,
+                         "httpReqFailedRate":  0,
+                         "httpReqDurationP95Ms":  828.99,
+                         "servedBy4001":  2562,
+                         "servedBy4003":  2561,
+                         "servedBy4004":  2562,
+                         "servedBy4005":  2562,
+                         "servedByOther":  0
+                     },
+                     {
+                         "strategy":  "round-robin",
+                         "run":  1,
+                         "httpReqs":  9878,
+                         "httpReqFailedRate":  0,
+                         "httpReqDurationP95Ms":  840.74,
+                         "servedBy4001":  2469,
+                         "servedBy4003":  2469,
+                         "servedBy4004":  2470,
+                         "servedBy4005":  2469,
+                         "servedByOther":  0
+                     },
+                     {
+                         "strategy":  "round-robin",
+                         "run":  3,
+                         "httpReqs":  9388,
+                         "httpReqFailedRate":  0,
+                         "httpReqDurationP95Ms":  878.83,
+                         "servedBy4001":  2347,
+                         "servedBy4003":  2346,
+                         "servedBy4004":  2347,
+                         "servedBy4005":  2347,
+                         "servedByOther":  0
+                     }
+                 ]
+    },
+    {
+        "strategy":  "least-connections",
+        "completedRuns":  2,
+        "medianHttpReqDurationP95Ms":  881.1,
+        "runs":  [
+                     {
+                         "strategy":  "least-connections",
+                         "run":  1,
+                         "httpReqs":  12684,
+                         "httpReqFailedRate":  0.1967045096184169,
+                         "httpReqDurationP95Ms":  870.86,
+                         "servedBy4001":  3189,
+                         "servedBy4003":  3183,
+                         "servedBy4004":  3179,
+                         "servedBy4005":  637,
+                         "servedByOther":  2495
+                     },
+                     {
+                         "strategy":  "least-connections",
+                         "run":  2,
+                         "httpReqs":  11538,
+                         "httpReqFailedRate":  0,
+                         "httpReqDurationP95Ms":  891.35,
+                         "servedBy4001":  3641,
+                         "servedBy4003":  3639,
+                         "servedBy4004":  3638,
+                         "servedBy4005":  619,
+                         "servedByOther":  0
+                     }
+                 ]
+    }
+]

@@ -1,8 +1,8 @@
 // backend/config/routes.ts
 
 export interface RateLimitOptions {
-  windowMs: number;
-  max: number;
+  capacity: number;
+  refillPerSecond: number;
 }
 
 export interface RouteConfig {
@@ -15,43 +15,41 @@ export interface RouteConfig {
   rateLimit: RateLimitOptions;
 }
 
+const userServiceUrls = [
+  process.env.USER_SERVICE_URL_1 || 'http://localhost:4001',
+  process.env.USER_SERVICE_URL_2 || 'http://localhost:4003',
+  process.env.USER_SERVICE_URL_3 || 'http://localhost:4004',
+  process.env.USER_SERVICE_URL_4 || 'http://localhost:4005'
+];
+const orderServiceUrl = process.env.ORDER_SERVICE_URL || 'http://localhost:4002';
+
 const routes: RouteConfig[] = [
   {
     id: 'route-users',
     name: 'User Microservice Profile (4 Replicas)',
     path: '/api/users/profile',
-    target: 'http://localhost:4001',
-    targets: [
-      'http://localhost:4001',
-      'http://localhost:4003',
-      'http://localhost:4004',
-      'http://localhost:4005'
-    ],
+    target: userServiceUrls[0],
+    targets: userServiceUrls,
     authRequired: true,
-    rateLimit: { windowMs: 60000, max: 20 }
+    rateLimit: { capacity: 20, refillPerSecond: 20 / 60 }
   },
   {
     id: 'route-orders',
     name: 'Order Microservice List',
     path: '/api/orders/my-orders',
-    target: 'http://localhost:4002',
-    targets: ['http://localhost:4002'],
+    target: orderServiceUrl,
+    targets: [orderServiceUrl],
     authRequired: true,
-    rateLimit: { windowMs: 60000, max: 5 }
+    rateLimit: { capacity: 5, refillPerSecond: 5 / 60 }
   },
   {
     id: 'route-auth',
     name: 'Authentication Token Endpoint',
     path: '/auth/login',
-    target: 'http://localhost:4001',
-    targets: [
-      'http://localhost:4001',
-      'http://localhost:4003',
-      'http://localhost:4004',
-      'http://localhost:4005'
-    ],
+    target: userServiceUrls[0],
+    targets: userServiceUrls,
     authRequired: false,
-    rateLimit: { windowMs: 60000, max: 20 }
+    rateLimit: { capacity: 20, refillPerSecond: 20 / 60 }
   }
 ];
 
@@ -63,7 +61,10 @@ export function getTargets(route: RouteConfig): string[] {
 export function updateRouteConfig(id: string, newMax: number, authRequired?: boolean): boolean {
   const route = routes.find(r => r.id === id || r.path === id);
   if (route) {
-    if (newMax > 0) route.rateLimit.max = newMax;
+    if (newMax > 0) {
+      route.rateLimit.capacity = newMax;
+      route.rateLimit.refillPerSecond = newMax / 60;
+    }
     if (authRequired !== undefined) route.authRequired = authRequired;
     return true;
   }

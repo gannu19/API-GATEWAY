@@ -64,8 +64,8 @@ export interface RouteConfig {
   targets?: string[];
   authRequired: boolean;
   rateLimit: {
-    windowMs: number;
-    max: number;
+    capacity: number;
+    refillPerSecond: number;
   };
 }
 
@@ -908,11 +908,11 @@ export default function Dashboard() {
                           </div>
                         ) : (
                           <span className="flex items-center gap-2">
-                            {r.rateLimit.max} req / {r.rateLimit.windowMs / 1000}s
+                            {r.rateLimit.capacity} tokens / {r.rateLimit.refillPerSecond.toFixed(2)} per second
                             <button
                               onClick={() => {
                                 setEditingRouteId(r.id);
-                                setNewRateLimitMax(r.rateLimit.max);
+                                setNewRateLimitMax(r.rateLimit.capacity);
                               }}
                               className="p-1 hover:bg-slate-800 text-slate-400 rounded"
                             >

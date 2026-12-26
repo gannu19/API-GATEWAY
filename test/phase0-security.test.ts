@@ -5,8 +5,10 @@ import { createPublicKey, generateKeyPairSync } from 'node:crypto';
 import express, { Request, Response, NextFunction } from 'express';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
+import Redis from 'ioredis';
+import { RedisMemoryServer } from 'redis-memory-server';
 
-process.env.NODE_ENV = 'test';
+process.env['NODE_ENV'] = 'test';
 process.env.ALLOW_LEGACY_JWT = 'false';
 process.env.SECRET_KEY = 'phase0-local-legacy-secret';
 process.env.CLERK_ISSUER = 'https://issuer.example';
@@ -34,7 +36,9 @@ const jwksServer = http.createServer((_req, res) => {
 let auth: typeof import('../backend/middleware/auth');
 let createCorsMiddleware: typeof import('../backend/server')['createCorsMiddleware'];
 let createRateLimiter: typeof import('../backend/middleware/rateLimiter')['createRateLimiter'];
+let connectRedis: typeof import('../backend/middleware/rateLimiter')['connectRedis'];
 let jwksUrl = '';
+let redisMemory: RedisMemoryServer | undefined;
 
 before(async () => {
   await new Promise<void>((resolve) => jwksServer.listen(0, '127.0.0.1', resolve));
@@ -45,7 +49,19 @@ before(async () => {
 
   auth = await import('../backend/middleware/auth');
   createCorsMiddleware = (await import('../backend/server')).createCorsMiddleware;
-  createRateLimiter = (await import('../backend/middleware/rateLimiter')).createRateLimiter;
+  const rateLimiterModule = await import('../backend/middleware/rateLimiter');
+  createRateLimiter = rateLimiterModule.createRateLimiter;
+  connectRedis = rateLimiterModule.connectRedis;
+
+  redisMemory = await RedisMemoryServer.create();
+  await redisMemory.start();
+  const redisHost = await redisMemory.getHost();
+  const redisPort = await redisMemory.getPort();
+  const testRedis = new Redis(redisPort, redisHost, {
+    maxRetriesPerRequest: 1,
+    enableOfflineQueue: false
+  });
+  rateLimiterModule.setRedisClientForTests(testRedis);
 });
 
 function signClerk(payload: Record<string, unknown>, options: jwt.SignOptions = {}) {
@@ -68,6 +84,9 @@ function gatewayApp() {
 }
 
 after(async () => {
+  const rateLimiterModule = await import('../backend/middleware/rateLimiter');
+  await rateLimiterModule.closeRedisClient();
+  if (redisMemory) await redisMemory.stop();
   await new Promise<void>((resolve, reject) => {
     jwksServer.close((error) => error ? reject(error) : resolve());
   });
@@ -168,24 +187,32 @@ test('legacy HS256 token is accepted only when explicitly enabled', async () => 
 });
 
 test('startup refuses legacy JWT in production and requires Clerk issuer/audience', () => {
-  process.env.NODE_ENV = 'production';
-  process.env.ALLOW_LEGACY_JWT = 'true';
-  assert.throws(() => auth.validateAuthConfig(), /not permitted in production/);
+  assert.throws(() => auth.validateAuthConfig({
+    NODE_ENV: 'production',
+    ALLOW_LEGACY_JWT: 'true',
+    CLERK_JWKS_URL: jwksUrl,
+    CLERK_ISSUER: 'https://issuer.example',
+    CLERK_AUDIENCE: 'api-gateway'
+  }), /not permitted in production/);
 
-  process.env.ALLOW_LEGACY_JWT = 'false';
-  delete process.env.CLERK_ISSUER;
-  assert.throws(() => auth.validateAuthConfig(), /CLERK_ISSUER/);
-  process.env.CLERK_ISSUER = 'https://issuer.example';
+  assert.throws(() => auth.validateAuthConfig({
+    NODE_ENV: 'test',
+    ALLOW_LEGACY_JWT: 'false',
+    CLERK_JWKS_URL: jwksUrl,
+    CLERK_AUDIENCE: 'api-gateway'
+  }), /CLERK_ISSUER/);
 
-  delete process.env.CLERK_AUDIENCE;
-  assert.throws(() => auth.validateAuthConfig(), /CLERK_AUDIENCE/);
-  process.env.CLERK_AUDIENCE = 'api-gateway';
-  process.env.NODE_ENV = 'test';
+  assert.throws(() => auth.validateAuthConfig({
+    NODE_ENV: 'test',
+    ALLOW_LEGACY_JWT: 'false',
+    CLERK_JWKS_URL: jwksUrl,
+    CLERK_ISSUER: 'https://issuer.example'
+  }), /CLERK_AUDIENCE/);
 });
 
 test('changing the query string does not create a new rate-limit bucket', async () => {
   const app = express();
-  app.get('/api/users/profile', createRateLimiter({ windowMs: 60000, max: 1 }, '/api/users/profile'), (_req: Request, res: Response) => {
+  app.get('/api/users/profile', createRateLimiter({ capacity: 1, refillPerSecond: 0.01 }, '/api/users/profile'), (_req: Request, res: Response) => {
     res.sendStatus(200);
   });
 
@@ -193,6 +220,80 @@ test('changing the query string does not create a new rate-limit bucket', async 
   const second = await request(app).get('/api/users/profile?variant=two');
   assert.equal(first.status, 200);
   assert.equal(second.status, 429);
+});
+
+test('changing x-user-id on a public route cannot reset the limit', async () => {
+  const app = express();
+  app.get('/public/test',
+    createRateLimiter({ capacity: 1, refillPerSecond: 0.01 }, '/public/test/header'),
+    (_req: Request, res: Response) => res.sendStatus(200));
+
+  const first = await request(app)
+    .get('/public/test')
+    .set('x-user-id', 'attacker-one');
+  const second = await request(app)
+    .get('/public/test')
+    .set('x-user-id', 'attacker-two');
+
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 429);
+});
+
+test('the first request after startup succeeds when Redis is connected', async () => {
+  await connectRedis();
+  const app = express();
+  app.get('/startup/test',
+    createRateLimiter({ capacity: 1, refillPerSecond: 0.01 }, '/startup/test/first-request'),
+    (_req: Request, res: Response) => res.sendStatus(200));
+
+  const response = await request(app).get('/startup/test');
+  assert.equal(response.status, 200);
+});
+
+test('twenty parallel requests across two gateways create only five successful requests', async () => {
+  const makeGateway = () => {
+    const app = express();
+    app.get('/api/users/profile',
+      createRateLimiter({ capacity: 5, refillPerSecond: 0.01 }, '/api/users/profile/parallel'),
+      (_req: Request, res: Response) => res.sendStatus(200));
+    return app;
+  };
+  const gatewayOne = makeGateway();
+  const gatewayTwo = makeGateway();
+
+  const requests = Array.from({ length: 20 }, (_, index) =>
+    request(index % 2 === 0 ? gatewayOne : gatewayTwo)
+      .get('/api/users/profile')
+  );
+  const responses = await Promise.all(requests);
+  const successful = responses.filter(response => response.status === 200).length;
+  const limited = responses.filter(response => response.status === 429).length;
+
+  assert.equal(successful, 5);
+  assert.equal(limited, 15);
+});
+
+test('Redis outage fails closed with 503', async () => {
+  const rateLimiterModule = await import('../backend/middleware/rateLimiter');
+  const workingRedis = rateLimiterModule.getRedisClient();
+  const downRedis = new Redis(1, '127.0.0.1', {
+    lazyConnect: true,
+    enableOfflineQueue: false,
+    maxRetriesPerRequest: 0,
+    retryStrategy: () => null
+  });
+  downRedis.on('error', () => undefined);
+  await workingRedis.quit();
+  rateLimiterModule.setRedisClientForTests(downRedis);
+
+  const app = express();
+  app.get('/api/users/profile',
+    createRateLimiter({ capacity: 5, refillPerSecond: 0.1 }, '/api/users/profile'),
+    (_req: Request, res: Response) => res.sendStatus(200));
+
+  const response = await request(app).get('/api/users/profile');
+  assert.equal(response.status, 503);
+  await downRedis.quit().catch(() => undefined);
 });
 
 test('CORS allows the configured dashboard origin and rejects others', async () => {
@@ -205,4 +306,16 @@ test('CORS allows the configured dashboard origin and rejects others', async () 
 
   const rejected = await request(app).get('/gateway/test').set('Origin', 'https://evil.example');
   assert.equal(rejected.status, 403);
+});
+
+test('circuit breaker allows only one half-open trial', () => {
+  const { CircuitBreaker } = require('../backend/middleware/circuitBreaker') as typeof import('../backend/middleware/circuitBreaker');
+  const breaker = new CircuitBreaker('test-target', 1, 0);
+  breaker.recordFailure();
+  assert.equal(breaker.state, 'OPEN');
+  assert.equal(breaker.canRequest(), true);
+  assert.equal(breaker.state, 'HALF-OPEN');
+  assert.equal(breaker.canRequest(), false);
+  breaker.recordSuccess();
+  assert.equal(breaker.state, 'CLOSED');
 });

@@ -4,7 +4,7 @@ import express, { Request, Response, NextFunction } from 'express';
 import proxy from 'express-http-proxy';
 import routes, { updateRouteConfig, getTargets } from './config/routes';
 import { authenticateToken, requireAdminRole, validateAuthConfig } from './middleware/auth';
-import { createRateLimiter, getRequestLogs, attachServedByToLatestLog } from './middleware/rateLimiter';
+import { connectRedis, createRateLimiter, getRequestLogs, attachServedByToLatestLog } from './middleware/rateLimiter';
 import { getCircuitBreaker, getAllBreakersStatus } from './middleware/circuitBreaker';
 import { loadPersistedData, savePersistedData } from './db/persistence';
 
@@ -27,10 +27,14 @@ routes.forEach(r => { roundRobinIndices[r.id] = 0; });
 
 async function checkServiceHealth(target: string) {
   try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), parseInt(process.env.HEALTH_CHECK_TIMEOUT_MS || '3000', 10));
     const response = await fetch(`${target}/health`, {
       method: 'GET',
-      headers: { 'Accept': 'application/json' }
+      headers: { 'Accept': 'application/json' },
+      signal: controller.signal
     });
+    clearTimeout(timeout);
     const body = await response.json();
     return {
       target,
@@ -146,14 +150,14 @@ routes.forEach(route => {
   const middlewares: any[] = [];
 
   middlewares.push((req: Request, res: Response, next: NextFunction) => {
-    return createRateLimiter(route.rateLimit, route.path)(req as any, res, next);
-  });
-
-  middlewares.push((req: Request, res: Response, next: NextFunction) => {
     if (route.authRequired) {
       return authenticateToken(req as any, res, next);
     }
     next();
+  });
+
+  middlewares.push((req: Request, res: Response, next: NextFunction) => {
+    return createRateLimiter(route.rateLimit, route.path)(req as any, res, next);
   });
 
   app.use(route.path, middlewares, (req: Request, res: Response, next: NextFunction) => {
@@ -179,6 +183,7 @@ routes.forEach(route => {
 
     proxy(targetUrl, {
       parseReqBody: false,
+      timeout: parseInt(process.env.PROXY_TIMEOUT_MS || '5000', 10),
       proxyReqPathResolver: (req: Request) => req.originalUrl,
       userResDecorator: (proxyRes: any, proxyResData: any) => {
         if (proxyRes.statusCode >= 500) breaker.recordFailure();
@@ -196,9 +201,20 @@ routes.forEach(route => {
   });
 });
 
-if (require.main === module) {
+export async function startGateway() {
   validateAuthConfig();
-  app.listen(PORT, () => {
+  try {
+    await connectRedis();
+    console.log('Redis connected');
+  } catch (error) {
+    console.error('Redis unavailable; rate limiting will fail closed:', error instanceof Error ? error.message : 'Unknown Redis error');
+  }
+
+  return app.listen(PORT, () => {
     console.log(`🚀 API Gateway Server running on http://localhost:${PORT}`);
   });
+}
+
+if (require.main === module) {
+  void startGateway();
 }

@@ -221,6 +221,22 @@ Set `AUTH_ROLE_CLAIM=role` to read that claim. Assign `admin` as the value to pe
 
 ---
 
+## ⏱️ Redis Token-Bucket Rate Limiter
+
+Each route has a token bucket configured with `capacity` and `refillPerSecond`. Redis refills and consumes tokens in one Lua script using Redis server time. Every bucket has a one-hour TTL.
+
+Buckets are shared across gateway instances. Authenticated requests are keyed by the verified user ID (`sub`, then `userId`); public requests are keyed by client IP. Route paths and identities are included, but query strings are not.
+
+If Redis is unavailable, the gateway fails closed and returns `503 Service Unavailable`. A successful request receives `X-RateLimit-Limit` and `X-RateLimit-Remaining`. A limited request receives `429 Too Many Requests`, `Retry-After`, and remaining capacity headers.
+
+Start Redis locally with Docker Compose:
+
+```bash
+docker compose up redis
+```
+
+Set `REDIS_URL=redis://localhost:6379` outside Docker or `REDIS_URL=redis://redis:6379` inside the Compose network.
+
 ## 🧪 Interactive Playground Guide
 
 Try out the gateway's real-time security and rate-limiting enforcement in 4 quick steps:

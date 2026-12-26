@@ -1,8 +1,8 @@
 // backend/config/routes.ts
 
 export interface RateLimitOptions {
-  windowMs: number;
-  max: number;
+  capacity: number;
+  refillPerSecond: number;
 }
 
 export interface RouteConfig {
@@ -28,7 +28,7 @@ const routes: RouteConfig[] = [
       'http://localhost:4005'
     ],
     authRequired: true,
-    rateLimit: { windowMs: 60000, max: 20 }
+    rateLimit: { capacity: 20, refillPerSecond: 20 / 60 }
   },
   {
     id: 'route-orders',
@@ -37,7 +37,7 @@ const routes: RouteConfig[] = [
     target: 'http://localhost:4002',
     targets: ['http://localhost:4002'],
     authRequired: true,
-    rateLimit: { windowMs: 60000, max: 5 }
+    rateLimit: { capacity: 5, refillPerSecond: 5 / 60 }
   },
   {
     id: 'route-auth',
@@ -51,7 +51,7 @@ const routes: RouteConfig[] = [
       'http://localhost:4005'
     ],
     authRequired: false,
-    rateLimit: { windowMs: 60000, max: 20 }
+    rateLimit: { capacity: 20, refillPerSecond: 20 / 60 }
   }
 ];
 
@@ -63,7 +63,10 @@ export function getTargets(route: RouteConfig): string[] {
 export function updateRouteConfig(id: string, newMax: number, authRequired?: boolean): boolean {
   const route = routes.find(r => r.id === id || r.path === id);
   if (route) {
-    if (newMax > 0) route.rateLimit.max = newMax;
+    if (newMax > 0) {
+      route.rateLimit.capacity = newMax;
+      route.rateLimit.refillPerSecond = newMax / 60;
+    }
     if (authRequired !== undefined) route.authRequired = authRequired;
     return true;
   }

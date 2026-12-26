@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start -p 3005",
     "test:phase0": "node --test -r ts-node/register test/phase0-security.test.ts",
+    "test:phase2": "node --test -r ts-node/register test/phase0-security.test.ts",
     "gateway": "ts-node backend/server.ts",
     "user-service": "ts-node backend/mock-services/userService.ts",
     "user-service-2": "ts-node backend/mock-services/userService2.ts",
@@ -23,6 +24,7 @@
     "dotenv": "^16.0.0",
     "express": "^4.19.2",
     "express-http-proxy": "^2.0.0",
+    "ioredis": "^6.2.0",
     "jsonwebtoken": "^9.0.2",
     "jwks-rsa": "^4.1.0",
     "lucide-react": "^0.378.0",
@@ -42,6 +44,7 @@
     "autoprefixer": "^10.4.19",
     "concurrently": "^10.0.4",
     "postcss": "^8.4.38",
+    "redis-memory-server": "^0.18.2",
     "tailwindcss": "^3.4.3",
     "ts-node": "^10.9.2",
     "typescript": "^5.4.5"

@@ -146,14 +146,14 @@ routes.forEach(route => {
   const middlewares: any[] = [];
 
   middlewares.push((req: Request, res: Response, next: NextFunction) => {
-    return createRateLimiter(route.rateLimit, route.path)(req as any, res, next);
-  });
-
-  middlewares.push((req: Request, res: Response, next: NextFunction) => {
     if (route.authRequired) {
       return authenticateToken(req as any, res, next);
     }
     next();
+  });
+
+  middlewares.push((req: Request, res: Response, next: NextFunction) => {
+    return createRateLimiter(route.rateLimit, route.path)(req as any, res, next);
   });
 
   app.use(route.path, middlewares, (req: Request, res: Response, next: NextFunction) => {
